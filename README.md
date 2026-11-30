@@ -111,7 +111,7 @@ The launcher's **Advanced switches** box takes `KEY=value` pairs separated by `;
 - **Stutter in new areas:** run **Warm Shaders** again. If visuals are broken after an update, use **Fix Shaders** and then **Warm Shaders**.
 - **Out of memory / exits mid-game:** set Console profile to Series S and Quality to Low, and make sure the pagefile is on an SSD and system managed.
 - **Textures load late or look wrong:** lower Quality one step; close other GPU-heavy apps.
-- **Linux:** see the known problems in [LINUX_GUIDE.md](LINUX_GUIDE.md#known-problems).
+- **Linux, faces or other textures missing:** add `VICTORY_PORT_ALL=0` to **Advanced switches**. This and the other known problems are in [LINUX_GUIDE.md](LINUX_GUIDE.md#known-problems).
 - **PlayStation controller does nothing:** only Xbox-type (XInput) controllers are read. Use DS4Windows with its Xbox controller emulation.
 - **Reporting a bug:** attach the `run-*.log` and `settings-*.txt` from the same launch (Logs button).
 

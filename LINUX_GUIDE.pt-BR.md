@@ -70,6 +70,10 @@ Ela é desenhada pela CPU, para não tirar VRAM do jogo. `GSK_RENDERER` escolhe 
 O prefixo é `~/.local/share/victory-linux/prefix`, e o Proton é o GE-Proton mais novo encontrado. `WINEPREFIX` e `PROTONPATH`
 escolhem outros. `VKD3D_CONFIG`, `MANGOHUD` e parecidos são repassados.
 
+As pastas podem ficar em qualquer lugar do PC. O Proton roda num contêiner que vê pouco fora da sua home, então o launcher
+compartilha com ele a própria pasta e a do jogo. Se uma delas tiver links para arquivos em outro lugar, acrescente esse lugar:
+`PRESSURE_VESSEL_FILESYSTEMS_RW=/lugar ./victory-linux`. Uma pasta com `:` no caminho não pode ser compartilhada.
+
 Cada `play` grava `run-*.log`, `settings-*.txt` e `frames-*.csv` em `logs/`.
 
 ## O que muda em relação ao Windows
@@ -192,9 +196,15 @@ consultar o `is_view` quando o primeiro bloco está apenas ausente.
 
 ### Texturas e luzes
 
-Visto pelo jogador: com `PORT_ALL=1`, rostos dos quais só aparecem os olhos e a boca; na execução 15 (`PORT_ALL=0`), depois de
-um tempo, texturas que somem, voltam e aparecem tarde, e luzes que mudam de cor como estrobos. Se os rostos também faltavam na
-execução 15 não foi registrado. **A causa não é conhecida.**
+Visto pelo jogador: com `PORT_ALL=1`, rostos dos quais só aparecem os olhos e a boca. Na execução 15 (`PORT_ALL=0`) os rostos
+apareceram, com olhos, testas e sobrancelhas que se mexem e uma boca que não se mexe; depois de um tempo, texturas sumiam,
+voltavam e apareciam tarde, e luzes mudavam de cor como estrobos. **A causa não é conhecida.**
+
+**Faltam rostos ou outras texturas? Tente `VICTORY_PORT_ALL=0`**: acrescente em **Advanced switches**, na janela (separado por
+`;` do que já estiver lá), ou rode `./victory-linux set Extra=VICTORY_PORT_ALL=0`, que substitui o que estiver lá. Os rostos
+apareceram nas duas sessões relatadas pelo jogador com ele. Faltavam na execução logo antes da 15, cujas configurações não
+diferem em mais nada. Então a suspeita é a memória do jogo usada no lugar; o porquê não é conhecido. Isso não cura as texturas
+que aparecem tarde, os estrobos nem a boca parada.
 
 Os rostos não faltam por VRAM negada a texturas (uma execução curta sem nenhuma recusa não os tinha), nem pelos shaders
 traduzidos que dava para comparar (25.709, traduzidos de novo, são idênticos byte a byte; 1.629 que execuções seguintes criaram

@@ -68,6 +68,10 @@ It is drawn on the CPU, so that it takes no video memory from the game. `GSK_REN
 The prefix is `~/.local/share/victory-linux/prefix`, and the Proton is the newest GE-Proton found. `WINEPREFIX` and
 `PROTONPATH` choose others. `VKD3D_CONFIG`, `MANGOHUD` and the like pass through.
 
+The folders may be anywhere on the PC. Proton runs in a container that sees little outside your home, so the launcher shares
+its own folder and the game folder with it. If one of them holds links to files elsewhere, add that place:
+`PRESSURE_VESSEL_FILESYSTEMS_RW=/place ./victory-linux`. A folder with `:` in its path cannot be shared.
+
 Each `play` writes `run-*.log`, `settings-*.txt` and `frames-*.csv` to `logs/`.
 
 ## What is different from Windows
@@ -190,9 +194,15 @@ runtime would be to ask `is_view` when the first block is only absent.
 
 ### Textures and lights
 
-Seen by the player: with `PORT_ALL=1`, faces of which only the eyes and the mouth are drawn; in run 15 (`PORT_ALL=0`), after a
-while, textures that come and go and pop in late, and lights that change color like strobes. Whether faces were missing in
-run 15 too was not recorded. **The cause is not known.**
+Seen by the player: with `PORT_ALL=1`, faces of which only the eyes and the mouth are drawn. In run 15 (`PORT_ALL=0`) the faces
+were there, with eyes, foreheads and brows that move and a mouth that does not; after a while, textures came and went and
+popped in late, and lights changed color like strobes. **The cause is not known.**
+
+**Faces or other textures missing? Try `VICTORY_PORT_ALL=0`**: add it to **Advanced switches** in the window (separated by `;`
+from what is there), or run `./victory-linux set Extra=VICTORY_PORT_ALL=0`, which replaces what is there. Faces were there in
+both sessions the player reported on with it. They were missing in the run just before run 15, whose settings differ in nothing
+else. So the title's memory used in place is the suspect; why is not known. It does not cure the pop-in, the strobes or the
+still mouth.
 
 The faces do not come from video memory refused to textures (a short run with no refusal at all had none), nor from the
 translated shaders that could be compared (25,709 translated again are the same byte for byte; 1,629 that later runs added

@@ -395,6 +395,9 @@ def game_env(s, tier, **kw):
     env = proton_env(**kw)
     env.update(VICTORY_GAME_DIR=win(s["GameDir"]), VICTORY_CACHE_DIR=win(ROOT / "cache"),
                VICTORY_DATA_DIR=win(ROOT / "data"), VICTORY_FIDELITYFX_DIR=win(ROOT / "fidelityfx"), VICTORY_LOG="info")
+    # Of what is outside the home, the container has only what it is told of, and umu cannot: it is given Windows paths.
+    shared = [env.get("PRESSURE_VESSEL_FILESYSTEMS_RW"), str(ROOT), s["GameDir"]]
+    env["PRESSURE_VESSEL_FILESYSTEMS_RW"] = ":".join(filter(None, shared))
     env.update(tier.env)
     return env
 

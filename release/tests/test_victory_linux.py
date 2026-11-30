@@ -304,7 +304,8 @@ class App(Temp):
 
     def run_it(self, *args, cwd=None, **env):
         base = {k: x for k, x in os.environ.items() if not k.startswith(("VICTORY_", "PROTON", "WINE", "VKD3D"))}
-        base.pop("MESA_SHADER_CACHE_MAX_SIZE", None)
+        for k in ("MESA_SHADER_CACHE_MAX_SIZE", "PRESSURE_VESSEL_FILESYSTEMS_RW"):
+            base.pop(k, None)
         base.update({"PATH": f"{self.bin}:{os.environ['PATH']}", "WINEPREFIX": str(self.prefix), "PROTONPATH": "/proton",
                      "HOME": str(self.root / "home"), **env})
         return subprocess.run([sys.executable, str(self.app / "victory-linux"), *args], env=base, cwd=cwd,
@@ -354,6 +355,21 @@ class Launch(App):
         self.configure("Precompile=Off")
         self.run_it("play", VKD3D_CONFIG="no_descriptor_heap")
         self.assertEqual(self.seen()[0][1]["VKD3D_CONFIG"], "no_descriptor_heap")
+
+    def test_the_container_sees_the_folders_wherever_they_are(self):
+        """umu tells it of neither: it is given the program as a Windows path, and knows nothing of the game folder."""
+        self.configure()
+        self.run_it("play")
+        self.run_it("warm")
+        calls = self.seen()
+        self.assertEqual([c[0][1] for c in calls], ["shaders", "warm", "run", "shaders", "warm"])
+        for _, env, _ in calls:
+            self.assertEqual(env.get("PRESSURE_VESSEL_FILESYSTEMS_RW"), f"{self.app}:{self.game}")
+
+    def test_folders_already_shared_with_the_container_stay_shared(self):
+        self.configure("Precompile=Off")
+        self.run_it("play", PRESSURE_VESSEL_FILESYSTEMS_RW="/stuff:/more")
+        self.assertEqual(self.seen()[0][1]["PRESSURE_VESSEL_FILESYSTEMS_RW"], f"/stuff:/more:{self.app}:{self.game}")
 
     def test_mesa_may_keep_every_pipeline_unless_told_otherwise(self):
         self.configure("Precompile=Off")
