@@ -74,7 +74,10 @@ As pastas podem ficar em qualquer lugar do PC. O Proton roda num contêiner que 
 compartilha com ele a própria pasta e a do jogo. Se uma delas tiver links para arquivos em outro lugar, acrescente esse lugar:
 `PRESSURE_VESSEL_FILESYSTEMS_RW=/lugar ./victory-linux`. Uma pasta com `:` no caminho não pode ser compartilhada.
 
-Cada `play` grava `run-*.log`, `settings-*.txt` e `frames-*.csv` em `logs/`.
+Cada `play` grava `run-*.log`, `settings-*.txt` e `frames-*.csv` em `logs/`. **Write logs**, na janela, ou
+`./victory-linux set Logs=Off` desliga isso: nada é gravado e o jogo só diz erros. Numa sessão com os logs ligados, ele
+registrou 80 linhas por segundo, e até 2.895 enquanto uma área carregava, cada uma gravada duas vezes; quanto isso custa em
+fps não foi medido. O `fps` precisa deles ligados.
 
 ## O que muda em relação ao Windows
 
@@ -225,5 +228,5 @@ a 22) para cerca de 140.000 (minutos 36 a 44). Se é isso que se vê, não foi t
 
 ## Como relatar
 
-Anexe `run-*.log`, `settings-*.txt` e `frames-*.csv` da mesma execução, a saída de `./victory-linux doctor` e as versões da
+Com **Write logs** ligado, anexe `run-*.log`, `settings-*.txt` e `frames-*.csv` da mesma execução, a saída de `./victory-linux doctor` e as versões da
 distro, do kernel, da Mesa e do Proton. Não anexe conteúdo do jogo nem links para ele.

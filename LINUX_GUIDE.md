@@ -72,7 +72,10 @@ The folders may be anywhere on the PC. Proton runs in a container that sees litt
 its own folder and the game folder with it. If one of them holds links to files elsewhere, add that place:
 `PRESSURE_VESSEL_FILESYSTEMS_RW=/place ./victory-linux`. A folder with `:` in its path cannot be shared.
 
-Each `play` writes `run-*.log`, `settings-*.txt` and `frames-*.csv` to `logs/`.
+Each `play` writes `run-*.log`, `settings-*.txt` and `frames-*.csv` to `logs/`. **Write logs** in the window, or
+`./victory-linux set Logs=Off`, turns that off: nothing is written and the game says only errors. In a session with the logs
+on it logged 80 lines a second, and up to 2,895 while an area loaded, each of them written twice; what that costs in fps has
+not been measured. `fps` needs them on.
 
 ## What is different from Windows
 
@@ -223,5 +226,5 @@ Whether that is what is seen has not been tested.
 
 ## Reporting
 
-Attach `run-*.log`, `settings-*.txt` and `frames-*.csv` of the same launch, the output of `./victory-linux doctor`, and
+With **Write logs** on, attach `run-*.log`, `settings-*.txt` and `frames-*.csv` of the same launch, the output of `./victory-linux doctor`, and
 your distro, kernel, Mesa and Proton versions. Do not attach or link game content.

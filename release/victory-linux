@@ -35,7 +35,7 @@ DEFAULTS = {
     "GameDir": "", "GameExe": "", "Quality": "Auto", "Resolution": "Auto", "Console": "Auto", "FrameRate": "Locked 30",
     "RayTracing": "Off", "Window": "Borderless", "Overlay": "Off", "Mouse": "On", "Performance": "Off",
     "Upscaler": "Auto", "UpscaleQuality": "Performance", "FrameGen": "Off", "Precompile": "On", "Ultrawide": "Off",
-    "Extra": "",
+    "Logs": "On", "Extra": "",
 }
 CHOICES = {
     "Quality": ["Auto", "High", "Medium", "Low"], "Resolution": ["Auto", "1080p", "1440p", "4K"],
@@ -44,7 +44,7 @@ CHOICES = {
     "Upscaler": ["Auto", "FSR 4", "FSR 3", "Off"], "UpscaleQuality": ["Performance", "Balanced", "Quality"],
     "FrameGen": ["Off", "Auto (newest for this card)", "FSR 3 FG", "FSR 4 FG"], "RayTracing": ["Off", "Software"],
     "Window": ["Borderless", "Windowed"], "Overlay": ["Off", "On"], "Mouse": ["On", "Off"],
-    "Performance": ["Off", "On"], "Precompile": ["On", "Off"],
+    "Performance": ["Off", "On"], "Precompile": ["On", "Off"], "Logs": ["On", "Off"],
     # Nothing is done with it: the resolution and ultrawide mod of the Windows launcher is not set up here. (A saved
     # Auto, from before v2026.11.30.7, counts as Off, as it does there.)
     "Ultrawide": ["Off", "On"],
@@ -394,7 +394,8 @@ def proton_env(proton_log=False):
 def game_env(s, tier, **kw):
     env = proton_env(**kw)
     env.update(VICTORY_GAME_DIR=win(s["GameDir"]), VICTORY_CACHE_DIR=win(ROOT / "cache"),
-               VICTORY_DATA_DIR=win(ROOT / "data"), VICTORY_FIDELITYFX_DIR=win(ROOT / "fidelityfx"), VICTORY_LOG="info")
+               VICTORY_DATA_DIR=win(ROOT / "data"), VICTORY_FIDELITYFX_DIR=win(ROOT / "fidelityfx"),
+               VICTORY_LOG="error" if s["Logs"] == "Off" else "info")
     # Of what is outside the home, the container has only what it is told of, and umu cannot: it is given Windows paths.
     shared = [env.get("PRESSURE_VESSEL_FILESYSTEMS_RW"), str(ROOT), s["GameDir"]]
     env["PRESSURE_VESSEL_FILESYSTEMS_RW"] = ":".join(filter(None, shared))
@@ -444,6 +445,20 @@ def prepare_shaders(s, hw, env):
     return first or second
 
 
+def write_logs(env, hw, tier):
+    """Has the run write its log and frame times, and writes down its settings."""
+    logs = ROOT / "logs"
+    logs.mkdir(exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    env["VICTORY_LOG_FILE"] = win(logs / f"run-{stamp}.log")
+    env["VICTORY_FRAME_TIMES_FILE"] = win(logs / f"frames-{stamp}.csv")
+    lines = [f"{hw.cpu} | {hw.threads} threads | {hw.ram_gb} GB RAM | {hw.gpu} {hw.gen} {hw.vram_gb} GB", tier.summary,
+             f"console={tier.console}", f"proton={env['PROTONPATH']}"]
+    lines += [f"{k}={x}" for k, x in sorted(env.items()) if k.startswith(("VICTORY_", "MIMALLOC_", "VKD3D_", "RADV_"))]
+    (logs / f"settings-{stamp}.txt").write_text("\n".join(lines) + "\n")
+    print(f"log: {logs / f'run-{stamp}.log'}", flush=True)
+
+
 def cmd_play(a):
     s, hw = load_settings(ROOT), get_hardware()
     tier = get_tier(hw, s)
@@ -458,16 +473,11 @@ def cmd_play(a):
             prepare_shaders(s, hw, env)
         except KeyboardInterrupt:
             print("\nSkipped; starting the game.")
-    logs = ROOT / "logs"
-    logs.mkdir(exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    env["VICTORY_LOG_FILE"] = win(logs / f"run-{stamp}.log")
-    env["VICTORY_FRAME_TIMES_FILE"] = win(logs / f"frames-{stamp}.csv")
-    lines = [f"{hw.cpu} | {hw.threads} threads | {hw.ram_gb} GB RAM | {hw.gpu} {hw.gen} {hw.vram_gb} GB", tier.summary,
-             f"console={tier.console}", f"proton={env['PROTONPATH']}"]
-    lines += [f"{k}={x}" for k, x in sorted(env.items()) if k.startswith(("VICTORY_", "MIMALLOC_", "VKD3D_", "RADV_"))]
-    (logs / f"settings-{stamp}.txt").write_text("\n".join(lines) + "\n")
-    print(f"{tier.summary}\nlog: {logs / f'run-{stamp}.log'}", flush=True)
+    print(tier.summary, flush=True)
+    if s["Logs"] == "Off":
+        print("logs are off", flush=True)
+    else:
+        write_logs(env, hw, tier)
     return umu([VICTORY, "run", "--console", tier.console, win(title_exe(s)), "--execute"], env)
 
 
@@ -576,6 +586,8 @@ def frame_stats(path, min_draws=500):
 
 
 def cmd_fps(a):
+    if not a.files and load_settings(ROOT)["Logs"] == "Off":
+        raise Problem("The frame times of a run are not kept with the logs off: victory-linux set Logs=On")
     files = [Path(x) for x in a.files] or sorted((ROOT / "logs").glob("frames-*.csv"))[-1:]
     if not files:
         raise Problem("No frames-*.csv in logs yet: play first.")
@@ -592,6 +604,7 @@ ROWS = (
     ("Upscaler", "Upscaler"), ("Upscale quality", "UpscaleQuality"), ("Frame generation", "FrameGen"),
     ("Ray tracing", "RayTracing"), ("Window", "Window"), ("Ultrawide", "Ultrawide"), ("F3 overlay at start", "Overlay"),
     ("Mouse and keyboard", "Mouse"), ("Performance mode", "Performance"), ("Compile shaders first", "Precompile"),
+    ("Write logs", "Logs"),
 )
 HELP = {
     "Console": "Series S (Auto picks it): recommended. Steadier fps, less memory, vehicle damage and physics look right.\n"
@@ -606,6 +619,8 @@ HELP = {
     "Performance": "Uses less video memory and RAM: textures at most 512 px, smaller spare buffers.\n"
                    "On Series X it also turns off FSR and frame generation.",
     "Ultrawide": "Not on Linux yet: the resolution and ultrawide mod of the Windows launcher is not set up here.",
+    "Logs": "On: each run writes its log, its settings and its frame times to the logs folder. For FPS and bug reports.\n"
+            "Off: nothing is written, and the game says only errors: less work for the CPU and the disk.",
     "Precompile": "Before every start, compiles the shaders earlier sessions met, so play does not stutter.\n"
                   "Quick when nothing changed; several minutes after an update or a driver update.",
 }
@@ -630,6 +645,7 @@ class Session:
         self.child = None
         self.stopping = 0.0  # until when victory.exe is ended wherever it comes up
         self.log = ROOT / "logs/launcher.log"
+        self.at = 0  # how far it has been read
 
     def set(self, key, value):
         apply_setting(self.s, f"{key}={value}")
@@ -652,6 +668,7 @@ class Session:
         if command in ("play", "warm"):
             check_ready(self.s)
         self.log.parent.mkdir(exist_ok=True)
+        self.at = 0
         with open(self.log, "wb") as out:
             self.child = subprocess.Popen([sys.executable, str(ROOT / "victory-linux"), command], stdin=subprocess.DEVNULL,
                                           stdout=out, stderr=subprocess.STDOUT, start_new_session=True, cwd=ROOT,
@@ -680,19 +697,30 @@ class Session:
         self.stopping = time.monotonic() + 3
         self.busy()
 
-    def output(self, most=48 * 1024):
-        """The end of what the last command wrote, without the log of the game (which is in run-*.log)."""
+    def news(self, most=256 * 1024):
+        """What the last command wrote since this was last called, without its colors and the log of the game (which is in
+        run-*.log)."""
+        ended = not self.busy()  # (asked first: what it writes last is read then too)
         try:
             with open(self.log, "rb") as f:
                 size = f.seek(0, os.SEEK_END)
-                f.seek(max(0, size - most))
-                text = f.read().decode(errors="replace")
+                cut = size - self.at > most
+                self.at = size - most if cut else min(self.at, size)
+                f.seek(self.at)
+                data = f.read(size - self.at)
         except OSError:
             return ""
-        if size > most:
+        data = data if ended else data[:data.rfind(b"\n") + 1]  # half a line is left for the next time
+        self.at += len(data)
+        text = data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        if cut:
             text = text.partition("\n")[2]
-        noise = re.compile(r"\d{4}-\d\d-\d\dT\S+ +(TRACE|DEBUG|INFO|WARN) ")
-        return "".join(x for x in text.splitlines(keepends=True) if not noise.match(x))
+        lines = NOT_TEXT.sub("", text).split("\n")
+        return "\n".join(x for x in lines if not GAME_LOG.match(x))
+
+
+GAME_LOG = re.compile(r"\d{4}-\d\d-\d\dT\S+ +(TRACE|DEBUG|INFO|WARN) ")
+NOT_TEXT = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)|[\x00-\x08\x0b-\x1f\x7f]")
 
 
 CSS = """
@@ -739,12 +767,13 @@ def window():
             version = (ROOT / "version.txt").read_text().strip() if (ROOT / "version.txt").exists() else ""
             super().__init__(title=f"VIctory {version}".strip(), resizable=False)
             self.session = Session()
-            self.boxes, self.tools, self.shown = {}, [], None
-            self.was_busy, self.game, self.filling = False, False, True
+            self.boxes, self.tools = {}, []
+            self.was_busy, self.game, self.filling, self.told_end = False, False, True, True
             css = Gtk.CssProvider()
             css.load_from_data(CSS.encode())
             Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             theme = Gtk.Settings.get_default()
+            theme.set_property("gtk-enable-animations", False)  # with them, the output rolls by at each line it gets
             if theme.find_property("gtk-interface-color-scheme"):  # GTK 4.20 and newer
                 theme.set_property("gtk-interface-color-scheme", Gtk.InterfaceColorScheme.DARK)
             else:
@@ -811,7 +840,26 @@ def window():
                                      right_margin=8, top_margin=8, bottom_margin=8)
             scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
             scroll.set_child(self.text)
+            self.told_at = scroll.get_vadjustment()
+            buffer = self.text.get_buffer()
+            self.told_end_mark = buffer.create_mark(None, buffer.get_end_iter(), False)
             return scroll
+
+        def tell(self, text):
+            """Adds to the output, which stays at its end unless it was scrolled up to read."""
+            at, buffer = self.told_at, self.text.get_buffer()
+            # (With a page of 0 it is not laid out yet. The two lines are what the view may still have to lay out.)
+            follow = not at.get_page_size() or at.get_value() + at.get_page_size() >= at.get_upper() - 40
+            buffer.insert(buffer.get_end_iter(), text)
+            if (over := buffer.get_line_count() - 2000) > 0:
+                buffer.delete(buffer.get_start_iter(), buffer.get_iter_at_line(over)[1])
+            if follow:
+                self.to_end()
+                GLib.timeout_add(100, self.to_end)  # a lot of text at once is not laid out yet at the first
+
+        def to_end(self):
+            self.text.scroll_to_mark(self.told_end_mark, 0, False, 0, 1)
+            return False
 
         def buttons(self):
             row = Gtk.Box(spacing=4)
@@ -891,7 +939,8 @@ def window():
             finally:
                 self.fill()  # saving took up what was changed elsewhere
             self.game = command == "play"
-            self.shown = None
+            self.told_end = False
+            self.text.get_buffer().set_text("")
             self.show_page("output")
             self.look(once=True)
 
@@ -935,16 +984,13 @@ def window():
                 if ended and self.game and self.session.code() == 0:
                     self.show_page("settings")
             self.play.set_sensitive(not self.session.stopping)
-            if self.pages.get_visible_child_name() == "output":
-                text = self.session.output()
-                code = self.session.code()
-                if not busy and code:
-                    text += "\n(stopped)" if code < 0 else f"\n(ended with code {code})"
-                if text != self.shown:
-                    self.shown = text
-                    buffer = self.text.get_buffer()
-                    buffer.set_text(text)
-                    self.text.scroll_to_mark(buffer.create_mark(None, buffer.get_end_iter(), False), 0, False, 0, 1)
+            text = self.session.news()
+            if not busy and not self.told_end:
+                self.told_end = True
+                if code := self.session.code():
+                    text += "\n(stopped)\n" if code < 0 else f"\n(ended with code {code})\n"
+            if text:
+                self.tell(text)
             return not once
 
         def closed(self, *_):

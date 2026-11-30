@@ -75,14 +75,15 @@ class Profiles(unittest.TestCase):
     def test_same_options_as_the_windows_launcher(self):
         text = PS1.read_text(encoding="utf-8-sig")
         rows = re.findall(r"^Add-Row '([^']*)' '(\w+)' @\((.*)\)\s*$", text, re.M)
-        self.assertEqual([(label, key) for label, key, _ in rows], list(v.ROWS))
+        ours = {"Logs"}  # only on Linux
+        self.assertEqual([(label, key) for label, key, _ in rows], [x for x in v.ROWS if x[1] not in ours])
         for _, key, items in rows:
             with self.subTest(key=key):
                 # (Get-Tier still knows this one, and the README lists it.)
                 mine = [c for c in v.CHOICES[key] if c != "Locked 30 + Frame Gen"]
                 self.assertEqual(mine, re.findall(r"'([^']*)'", items))
         block = re.search(r"^\$Defaults = \[ordered\]@\{(.*?)^\}", text, re.M | re.S)[1]
-        self.assertEqual({k: x for k, x in v.DEFAULTS.items() if k != "GameExe"}, dict(re.findall(r"(\w+) = '([^']*)'", block)))
+        self.assertEqual({k: x for k, x in v.DEFAULTS.items() if k not in ours | {"GameExe"}}, dict(re.findall(r"(\w+) = '([^']*)'", block)))
 
     def test_ultrawide_saved_by_an_older_release_is_off(self):
         self.assertEqual(v.CHOICES["Ultrawide"][v.picked("Ultrawide", "Auto")], "Off")
@@ -355,6 +356,42 @@ class Launch(App):
         self.configure("Precompile=Off")
         self.run_it("play", VKD3D_CONFIG="no_descriptor_heap")
         self.assertEqual(self.seen()[0][1]["VKD3D_CONFIG"], "no_descriptor_heap")
+
+    def test_logs_are_written_unless_turned_off(self):
+        self.configure()
+        self.run_it("play")
+        for _, env, _ in self.seen():
+            self.assertEqual(env["VICTORY_LOG"], "info")
+        self.assertIn("VICTORY_LOG_FILE", self.seen()[-1][1])
+        self.assertEqual(len(list((self.app / "logs").glob("settings-*.txt"))), 1)
+
+    def test_with_logs_off_nothing_is_written_and_only_errors_are_said(self):
+        self.configure("Logs=off")
+        r = self.run_it("play")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c[0][1] for c in self.seen()], ["shaders", "warm", "run"])
+        for _, env, _ in self.seen():
+            self.assertEqual(env["VICTORY_LOG"], "error")
+            self.assertNotIn("VICTORY_LOG_FILE", env)
+            self.assertNotIn("VICTORY_FRAME_TIMES_FILE", env)
+        self.assertFalse((self.app / "logs").exists())
+        self.assertIn("logs are off", r.stdout)
+
+    def test_with_logs_off_the_advanced_switches_still_win(self):
+        self.configure("Logs=Off", "Precompile=Off", "Extra=VICTORY_LOG=warn;VICTORY_LOG_FILE=Z:\\mine.log")
+        self.run_it("play")
+        env = self.seen()[0][1]
+        self.assertEqual((env["VICTORY_LOG"], env["VICTORY_LOG_FILE"]), ("warn", "Z:\\mine.log"))
+
+    def test_fps_does_not_pass_an_older_run_for_the_last_one(self):
+        self.configure("Logs=Off")
+        (self.app / "logs").mkdir()
+        old = self.app / "logs/frames-20260101-000000.csv"
+        old.write_text("elapsed_s,dt_ms,draws\n" + "1,50,900\n" * 10)
+        r = self.run_it("fps")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Logs=On", r.stderr)
+        self.assertIn("median 20.0 fps", self.run_it("fps", str(old)).stdout)  # asked for by name
 
     def test_the_container_sees_the_folders_wherever_they_are(self):
         """umu tells it of neither: it is given the program as a Windows path, and knows nothing of the game folder."""
@@ -638,26 +675,64 @@ class Window(App):
         s.stop()
         self.wait(lambda: not s.busy())
 
+    def says(self, data, more=False):
+        (self.app / "logs").mkdir(exist_ok=True)
+        with open(self.app / "logs/launcher.log", "ab" if more else "wb") as f:
+            f.write(data.encode())
+
     def test_what_a_command_says_is_shown(self):
         s = self.session()
         s.start("doctor")
         self.wait(lambda: not s.busy())
-        self.assertIn("[ok] umu-run", s.output())
+        self.assertIn("[ok] umu-run", s.news())
+        self.assertEqual(s.news(), "")  # once
 
     def test_the_games_own_log_is_not_shown(self):
         s = self.session()
-        (self.app / "logs").mkdir(exist_ok=True)
-        (self.app / "logs/launcher.log").write_text(
-            "Step 1/2\n2026-11-30T18:50:34.794784Z  INFO victory_gpu: noise\n2026-11-30T18:50:34.794784Z  WARN victory_gpu: noise\n"
-            "2026-11-30T18:50:34.794784Z ERROR victory: broke\nlast")
-        self.assertEqual(s.output(), "Step 1/2\n2026-11-30T18:50:34.794784Z ERROR victory: broke\nlast")
+        self.says("Step 1/2\n2026-11-30T18:50:34.794784Z  INFO victory_gpu: noise\n2026-11-30T18:50:34.794784Z  WARN victory_gpu: noise\n"
+                  "2026-11-30T18:50:34.794784Z ERROR victory: broke\nlast")
+        self.assertEqual(s.news(), "Step 1/2\n2026-11-30T18:50:34.794784Z ERROR victory: broke\nlast")
+
+    def test_colors_are_not_shown_and_do_not_hide_the_games_log(self):
+        s = self.session()
+        self.says("\x1b[2m2026-11-30T22:12:16.911184Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mvictory_gpu\x1b[0m\x1b[2m:\x1b[0m noise\n"
+                  "\x1b[1;31mError\x1b[0m: broke\r\n\x1b]0;title\x07a\tb\0\n10%\r20%\n")
+        self.assertEqual(s.news(), "Error: broke\na\tb\n10%\n20%\n")
+
+    def test_what_it_said_first_stays_however_much_the_game_logs(self):
+        s = self.session()
+        shown = ""
+        self.says("first\n")
+        for _ in range(40):
+            shown += s.news()
+            self.says("2026-11-30T18:50:34.794784Z  INFO victory_gpu: noise\n" * 1000, more=True)
+        self.assertEqual(shown + s.news(), "first\n")
+
+    def test_half_a_line_waits_for_the_other_half_while_something_runs(self):
+        self.slow_umu()
+        s = self.session()
+        s.start("warm")
+        self.says("whole\n2026-11-30T18:5")
+        self.assertEqual(s.news(), "whole\n")
+        self.says("0:34.794784Z  INFO victory_gpu: noise\nmore\nrest", more=True)
+        self.assertEqual(s.news(), "more\n")
+        s.stop()
+        self.wait(lambda: not s.busy())
+        self.assertEqual(s.news(), "rest")
+
+    def test_the_next_command_is_read_from_its_start(self):
+        s = self.session()
+        self.says("old\n" * 1000)
+        s.news()
+        s.start("doctor")
+        self.wait(lambda: not s.busy())
+        self.assertIn("[ok] umu-run", s.news())
 
     def test_a_long_output_shows_its_end(self):
         s = self.session()
-        (self.app / "logs").mkdir(exist_ok=True)
-        (self.app / "logs/launcher.log").write_text("x" * 79 + "\n" + ("line of text\n" * 100000) + "the end\n")
-        shown = s.output()
-        self.assertLess(len(shown), 100000)
+        self.says("x" * 79 + "\n" + ("line of text\n" * 100000) + "the end\n")
+        shown = s.news()
+        self.assertLess(len(shown), 300000)
         self.assertTrue(shown.endswith("the end\n"))
         self.assertTrue(shown.startswith("line of text\n"))
 
@@ -779,6 +854,8 @@ assert w.folder.get_text() and w.extra.get_text() == "VICTORY_SKIP_INTRO=1"
 assert "Low quality" in w.summary.get_text()
 assert not w.boxes["UpscaleQuality"].get_sensitive()
 assert not w.boxes["Ultrawide"].get_sensitive()
+assert w.boxes["Logs"].get_selected() == v.CHOICES["Logs"].index("On")
+w.boxes["Logs"].set_selected(v.CHOICES["Logs"].index("Off"))
 w.boxes["Quality"].set_selected(v.CHOICES["Quality"].index("High"))
 w.boxes["Console"].set_selected(2)
 run(.1)
@@ -791,6 +868,7 @@ w.close(); run(.1)
         self.assertIn("Quality=High\n", ini)
         self.assertIn("Console=Series X (heavier)\n", ini)
         self.assertIn("Extra=VICTORY_RELAY=0\n", ini)
+        self.assertIn("Logs=Off\n", ini)
 
     def test_play_starts_the_title_and_comes_back(self):
         self.configure("Precompile=Off")
@@ -806,6 +884,69 @@ assert w.play.get_label() == "PLAY", w.play.get_label()
 assert w.pages.get_visible_child_name() == "settings"
 """)
         self.assertEqual([c[0][1] for c in self.seen()], ["run"])
+
+    def test_output_follows_what_is_said_without_jumping(self):
+        """Drawn anew from the top twice a second, it was unreadable."""
+        self.configure("Precompile=Off")
+        self.drive("""
+log = v.ROOT / "logs/launcher.log"
+log.parent.mkdir(exist_ok=True)
+log.write_text("".join(f"line {i}\\n" for i in range(300)))
+w.show_page("output"); run(1.5)
+at = w.told_at
+def end(): return at.get_upper() - at.get_page_size()
+assert end() > 500 and end() - at.get_value() <= 8, (at.get_value(), end())
+seen = []  # as it is drawn
+w.text.get_frame_clock().connect("after-paint", lambda _: seen.append(at.get_value()))
+top = at.get_value()
+for n in range(4):
+    with open(log, "a") as f: f.write(f"more {n}\\nand more\\n")
+    run(.7)
+assert end() - at.get_value() <= 8 and end() > top, (at.get_value(), end(), top)
+assert seen == sorted(seen) and min(seen) >= top, (top, seen)
+assert len(set(seen)) <= 5, seen  # no scrolling animation
+# Scrolled up to read: left there.
+at.set_value(40); run(.1)
+with open(log, "a") as f: f.write("later\\n" * 20)
+run(.8)
+assert at.get_value() == 40, at.get_value()
+b = w.text.get_buffer()
+text = b.get_text(b.get_start_iter(), b.get_end_iter(), False)
+assert text.startswith("line 0\\n") and text.endswith("later\\n") and text.count("more 2") == 1
+""")
+
+    def test_output_keeps_the_last_lines_of_very_many(self):
+        self.drive("""
+log = v.ROOT / "logs/launcher.log"
+log.parent.mkdir(exist_ok=True)
+log.write_text("old\\n")
+w.show_page("output"); run(.8)
+for n in range(3):
+    with open(log, "a") as f: f.write("".join(f"line {n} {i}\\n" for i in range(1500)))
+    run(.8)
+b = w.text.get_buffer()
+assert b.get_line_count() <= 2001, b.get_line_count()
+assert b.get_text(b.get_start_iter(), b.get_end_iter(), False).endswith("line 2 1499\\n")
+assert w.told_at.get_upper() - w.told_at.get_page_size() - w.told_at.get_value() <= 8, (w.told_at.get_value(), w.told_at.get_upper())
+""")
+
+    def test_output_is_of_the_last_command(self):
+        self.drive("""
+def text():
+    b = w.text.get_buffer()
+    return b.get_text(b.get_start_iter(), b.get_end_iter(), False)
+def wait():
+    for _ in range(100):
+        run(.1)
+        if not w.session.busy(): break
+    run(.8)
+w.start("doctor"); wait()
+assert text().count("[ok] umu-run") == 1, text()
+first = text()
+w.start("fps"); wait()
+assert "[ok] umu-run" not in text(), text()
+assert text().count("(ended with code") == 1, text()
+""")
 
     def test_play_becomes_stop_while_something_runs(self):
         self.configure("Precompile=Off")
