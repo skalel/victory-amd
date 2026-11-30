@@ -60,7 +60,7 @@ Cada `play` grava `run-*.log`, `settings-*.txt` e `frames-*.csv` em `logs/`.
 
 ## O que muda em relação ao Windows
 
-Os perfis são os do `VIctory.ps1` (v2026.11.30.5). O `release/tests` executa o `Get-Tier` original no PowerShell e compara os
+Os perfis são os do `VIctory.ps1` (v2026.11.30.6). O `release/tests` executa o `Get-Tier` original no PowerShell e compara os
 dois. Sobre eles, no Linux:
 
 | Configuração | Por quê |
@@ -96,7 +96,7 @@ informado à janela; o jogo renderiza no tamanho do próprio perfil (Series S 10
 
 2026-11-30, `victory.exe` da release v2026.11.30.4, cache de shaders pronto, sem log do Proton, abertura pulada
 (`VICTORY_SKIP_INTRO=1`). O perfil escolhido pelo Auto: qualidade Medium, 1080p Series S, travado em 30, sem geração de quadros.
-As execuções 11 a 14 usam os perfis da v2026.11.30.5 no mesmo `victory.exe`; essa release em si não foi executada aqui.
+As execuções 11 a 14 usam os perfis da v2026.11.30.5 no mesmo `victory.exe`; as releases v2026.11.30.5 e v2026.11.30.6 em si não foram executadas aqui.
 
 A taxa de quadros conta os quadros com pelo menos 500 draws, o que exclui menus e carregamento. "Aceso" é a parte do meio da
 janela que não está preta, medida a cada 20 s no mundo.

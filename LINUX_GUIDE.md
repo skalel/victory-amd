@@ -60,7 +60,7 @@ Each `play` writes `run-*.log`, `settings-*.txt` and `frames-*.csv` to `logs/`.
 
 ## What is different from Windows
 
-The profiles are those of `VIctory.ps1` (v2026.11.30.5). `release/tests` runs the original `Get-Tier` in PowerShell and
+The profiles are those of `VIctory.ps1` (v2026.11.30.6). `release/tests` runs the original `Get-Tier` in PowerShell and
 compares the two. On top of them, on Linux:
 
 | Setting | Why |
@@ -96,7 +96,7 @@ the size the window is told; the game renders at its profile's own (Series S 108
 
 2026-11-30, `victory.exe` of release v2026.11.30.4, warm shader cache, no Proton log, intro skipped
 (`VICTORY_SKIP_INTRO=1`). The profile picked by Auto: Medium quality, 1080p Series S, locked 30, no frame generation. Runs 11
-to 14 use the profiles of v2026.11.30.5, on the same `victory.exe`; that release itself has not been run here.
+to 14 use the profiles of v2026.11.30.5, on the same `victory.exe`; releases v2026.11.30.5 and v2026.11.30.6 themselves have not been run here.
 
 Frame rates count frames with at least 500 draws, which leaves menus and loading screens out. "Lit" is the share of the middle
 of the window that is not black, every 20 s in the world.
