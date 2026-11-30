@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SHADERS = "shaders.rpf"  # the file of the game folder that `victory.exe shaders` translates
-PORTED_FROM = "v2026.11.30.6"  # the release whose VIctory.ps1 the profiles below were taken from
+PORTED_FROM = "v2026.11.30.7"  # the release whose VIctory.ps1 the profiles below were taken from
 
 Hardware = namedtuple("Hardware", "gpu gen vram_gb ram_gb threads cpu")
 Tier = namedtuple("Tier", "env console summary")
@@ -34,7 +34,7 @@ class Problem(Exception):
 DEFAULTS = {
     "GameDir": "", "GameExe": "", "Quality": "Auto", "Resolution": "Auto", "Console": "Auto", "FrameRate": "Locked 30",
     "RayTracing": "Off", "Window": "Borderless", "Overlay": "Off", "Mouse": "On", "Performance": "Off",
-    "Upscaler": "Auto", "UpscaleQuality": "Performance", "FrameGen": "Off", "Precompile": "On", "Ultrawide": "Auto",
+    "Upscaler": "Auto", "UpscaleQuality": "Performance", "FrameGen": "Off", "Precompile": "On", "Ultrawide": "Off",
     "Extra": "",
 }
 CHOICES = {
@@ -45,8 +45,9 @@ CHOICES = {
     "FrameGen": ["Off", "Auto (newest for this card)", "FSR 3 FG", "FSR 4 FG"], "RayTracing": ["Off", "Software"],
     "Window": ["Borderless", "Windowed"], "Overlay": ["Off", "On"], "Mouse": ["On", "Off"],
     "Performance": ["Off", "On"], "Precompile": ["On", "Off"],
-    # The resolution and ultrawide mod of the Windows launcher is not set up here.
-    "Ultrawide": ["Auto", "Off"],
+    # Nothing is done with it: the resolution and ultrawide mod of the Windows launcher is not set up here. (A saved
+    # Auto, from before v2026.11.30.7, counts as Off, as it does there.)
+    "Ultrawide": ["Off", "On"],
 }
 
 

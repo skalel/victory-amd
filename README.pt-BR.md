@@ -44,7 +44,7 @@ O `victory-linux` (em [`release/`](release)) inicia o jogo pelo GE-Proton com os
 | Window | Borderless, Windowed | |
 | F3 overlay at start | Off, On | F3 liga e desliga no jogo em qualquer caso |
 | Mouse and keyboard | On, Off | |
-| Ultrawide | Auto, Off | Auto: em monitor mais largo que 16:9, o mod gratuito VI-Ultrawide é baixado uma vez (com hash conferido) para resolução, campo de visão e HUD corretos |
+| Ultrawide | Off, On | On: em monitor mais largo que 16:9, o mod gratuito VI-Ultrawide é baixado uma vez (com hash conferido) para resolução, campo de visão e HUD corretos |
 | Advanced switches | Pares `VICTORY_...=valor` ou `MIMALLOC_...=valor` | Separados por `;` (os valores podem ter espaços); só para testes |
 
 | Botão | O que faz |
@@ -58,16 +58,52 @@ O `victory-linux` (em [`release/`](release)) inicia o jogo pelo GE-Proton com os
 
 ## Controles
 
-| Tecla | Ação |
-|---|---|
-| F3 | Overlay de FPS e estatísticas |
-| F11 ou Alt+Enter | Tela cheia sem bordas |
-| F2 ou `~` | Olhar com o mouse (Esc solta o cursor) |
-| Mouse e teclado | Mapeados para o controle quando "Mouse and keyboard" está em On |
-| Botão esquerdo / direito do mouse | Atirar / mirar. A roda abre a seleção de armas; mova o mouse para escolher |
-| F | Entrar e sair de veículo; dentro dele, W / S aceleram e freiam, o botão direito mira e o esquerdo atira |
+Teclado e mouse funcionam quando **Mouse and keyboard**, no launcher, está em On (o padrão). Clique na janela do jogo para ligar o olhar com o mouse.
 
-Um controle também funciona.
+| Tecla | Ação | Controle |
+|---|---|---|
+| W A S D | Mover | Analógico esquerdo |
+| Mouse | Olhar (F2 ou `~` liga e desliga o olhar com o mouse; Esc solta o cursor) | Analógico direito |
+| Botão esquerdo do mouse | Atirar / atacar | RT |
+| Botão direito do mouse | Mirar | LT |
+| Botão do meio, C, Caps Lock | Olhar para trás / especial | R3 |
+| Roda do mouse | Seleção de armas (mova o mouse para escolher) | LB segurado |
+| Tab | Seleção de armas | LB |
+| Shift | Correr | A |
+| Espaço | Pular / escalar / transpor | X |
+| R | Recarregar / golpe corpo a corpo | B |
+| F | Entrar e sair de veículo | Y |
+| Q | Proteger-se / freio de mão | RB |
+| Ctrl | Agachar / furtividade / buzina | L3 |
+| E, Seta direita | Interagir / falar | Direcional direito |
+| M, Seta para cima | Celular | Direcional para cima |
+| Z, Seta para baixo | Minimapa / seleção de personagem | Direcional para baixo |
+| G, Seta esquerda | Arremessar / contexto | Direcional esquerdo |
+| V | Trocar de câmera | View |
+| Esc, P | Pausa / mapa | Menu |
+| Enter / Backspace | Confirmar / voltar nos menus | A / B |
+| I J K L | Olhar (teclas) | Analógico direito |
+| F3 | Overlay de FPS e estatísticas | |
+| F11 ou Alt+Enter | Liga e desliga a tela cheia sem bordas | |
+
+**Num veículo** (depois de F): W / S aceleram e freiam ou dão ré, segure o botão direito do mouse para mirar, o esquerdo atira, Q é o freio de mão. F de novo para sair.
+
+Um controle também funciona (do tipo Xbox; os de PlayStation, pela emulação de controle de Xbox do DS4Windows).
+
+## Opções avançadas
+
+A caixa **Advanced switches** do launcher recebe pares `CHAVE=valor` separados por `;` (exemplo: `VICTORY_MOUSE_SENS=3;VICTORY_HELPER_PRIORITY=0`). Eles valem mais que o que o launcher define. Alguns úteis:
+
+| Opção | O que faz |
+|---|---|
+| `VICTORY_MOUSE_SENS=2` | Velocidade do olhar com o mouse (2 é o padrão) |
+| `VICTORY_CAR_AIM=RB`, `VICTORY_CAR_FIRE=RT` | Botões que o mouse usa para mirar e atirar num veículo (LB, RB, LT, RT, A, B, X, Y) |
+| `VICTORY_HELPER_PRIORITY=0` | Prioridade menor para os threads auxiliares do emulador (pode ajudar com engasgos no áudio em CPUs de 6 a 8 núcleos) |
+| `VICTORY_CARD_WINDOW_IDLE_MS=30000` | Por quanto tempo ficam guardadas as cópias sem uso, na GPU, da memória do jogo (menor: menos VRAM) |
+| `VICTORY_TEXTURE_KEEP_PERCENT=70` | Guarda menos texturas na VRAM (40-95) |
+| `VICTORY_TEXTURE_MAX=512` | Limite do tamanho das texturas (512 ou 1024) |
+| `VICTORY_FIDELITYFX_FRAMEGEN=0` / `1` / `4` | Geração de quadros desligada / FSR 3 / FSR 4 |
+| `VICTORY_FSR_VERSION=3` | FSR 3 no lugar do FSR 4 |
 
 ## Solução de problemas
 

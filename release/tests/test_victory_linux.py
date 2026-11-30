@@ -4,6 +4,7 @@ import importlib.util
 import itertools
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -69,6 +70,24 @@ class Profiles(unittest.TestCase):
                      ["Series S", "Series X (heavier)"], ["On", "Off"], ["Auto", "FSR 4", "Off"],
                      ["Off", "FSR 4 FG"], ["Locked 30", "Locked 30 + Frame Gen"])]
         return [(h, s) for h in hws for s in single + pairs]
+
+    @unittest.skipUnless(PS1.exists(), "needs VIctory.ps1")
+    def test_same_options_as_the_windows_launcher(self):
+        text = PS1.read_text(encoding="utf-8-sig")
+        rows = re.findall(r"^Add-Row '([^']*)' '(\w+)' @\((.*)\)\s*$", text, re.M)
+        self.assertEqual([(label, key) for label, key, _ in rows], list(v.ROWS))
+        for _, key, items in rows:
+            with self.subTest(key=key):
+                # (Get-Tier still knows this one, and the README lists it.)
+                mine = [c for c in v.CHOICES[key] if c != "Locked 30 + Frame Gen"]
+                self.assertEqual(mine, re.findall(r"'([^']*)'", items))
+        block = re.search(r"^\$Defaults = \[ordered\]@\{(.*?)^\}", text, re.M | re.S)[1]
+        self.assertEqual({k: x for k, x in v.DEFAULTS.items() if k != "GameExe"}, dict(re.findall(r"(\w+) = '([^']*)'", block)))
+
+    def test_ultrawide_saved_by_an_older_release_is_off(self):
+        self.assertEqual(v.CHOICES["Ultrawide"][v.picked("Ultrawide", "Auto")], "Off")
+        for saved in ("Auto", "On"):  # the mod it takes is not set up on Linux
+            self.assertEqual(v.get_tier(hw(), {**v.DEFAULTS, "Ultrawide": saved}), v.get_tier(hw(), dict(v.DEFAULTS)))
 
     @unittest.skipUnless(shutil.which("pwsh") and PS1.exists(), "needs pwsh and VIctory.ps1")
     def test_same_environment_as_the_windows_launcher(self):
