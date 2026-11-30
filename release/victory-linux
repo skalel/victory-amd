@@ -17,7 +17,7 @@ from collections import namedtuple
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-GAME_EXE = "game_scarlett_master.exe"
+SHADERS = "shaders.rpf"  # the file of the game folder that `victory.exe shaders` translates
 PORTED_FROM = "v2026.11.30.4"  # the release whose VIctory.ps1 the profiles below were taken from
 
 Hardware = namedtuple("Hardware", "gpu gen vram_gb ram_gb threads cpu")
@@ -31,7 +31,7 @@ class Problem(Exception):
 
 # ---------- settings ----------
 DEFAULTS = {
-    "GameDir": "", "Quality": "Auto", "Resolution": "Auto", "Console": "Auto", "FrameRate": "Locked 30",
+    "GameDir": "", "GameExe": "", "Quality": "Auto", "Resolution": "Auto", "Console": "Auto", "FrameRate": "Locked 30",
     "RayTracing": "Off", "Window": "Borderless", "Overlay": "Off", "Mouse": "On", "Performance": "Off",
     "Upscaler": "Auto", "UpscaleQuality": "Performance", "FrameGen": "Off", "Precompile": "On", "Ultrawide": "Auto",
     "Extra": "",
@@ -57,8 +57,21 @@ def load_settings(root):
             if m := re.match(r"(\w+)=(.*)$", line):
                 s[m[1]] = m[2]
     if not s["GameDir"]:
-        s["GameDir"] = next((str(d) for d in (root.parent, root) if (d / GAME_EXE).exists()), "")
+        s["GameDir"] = next((str(d) for d in (root.parent, root)
+                             if (d / SHADERS).exists() and title_exe({**s, "GameDir": str(d)})), "")
     return s
+
+
+def title_exe(s):
+    """The title's executable: the one named in GameExe, else the only one in the game folder. None: not there, or not clear which."""
+    if not s["GameDir"]:
+        return None
+    folder = Path(s["GameDir"])
+    if s["GameExe"]:
+        path = folder / s["GameExe"]
+        return path if path.is_file() else None
+    found = [p for p in folder.glob("*") if p.suffix.lower() == ".exe" and p.name.lower() != "victory.exe" and p.is_file()]
+    return found[0] if len(found) == 1 else None
 
 
 def save_settings(root, s):
@@ -76,6 +89,8 @@ def apply_setting(s, pair):
             raise Problem(f"{key}: choose one of: {', '.join(CHOICES[key])}")
     elif "\n" in value or "\r" in value:
         raise Problem(f"{key}: one line only")
+    elif key == "GameExe" and re.search(r"[/\\]", value):
+        raise Problem("GameExe: the name of a file in GameDir, not a path")
     elif key == "GameDir" and value:
         value = os.path.abspath(os.path.expanduser(value))
     s[key] = value
@@ -172,6 +187,10 @@ LINUX = {"VICTORY_FILE_PHYSICAL": "0"}
 # vkd3d-proton and RADV every frame comes out black (measured: GE-Proton11-15, Mesa 26.3.1, Navi 22). Copied, they work;
 # the shaders stay the same ones, so nothing is translated or compiled again.
 LINUX["VICTORY_PORT_CBV_PLACE"] = "0"
+# A range that begins in a hole the runtime knows is taken for the title's memory without asking. The title has buffers at
+# a null address, and Wine keeps the process's first stack and its heap just above it: they were made read-only, an
+# allocation made under the guards' lock faulted, and the game froze for good. Asked every time, they are left alone.
+LINUX["VICTORY_GUARD_ASK"] = "1"
 
 
 def get_tier(hw, s, linux=True):
@@ -281,7 +300,8 @@ def win(path):
 
 def prefix():
     data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
-    return Path(os.environ.get("WINEPREFIX") or Path(data) / "victory-linux/prefix")
+    # Absolute: Proton is started in another folder than the one this was called from.
+    return Path(os.path.abspath(os.environ.get("WINEPREFIX") or Path(data) / "victory-linux/prefix"))
 
 
 def proton():
@@ -386,13 +406,17 @@ def ready_file():
     return prefix() / "victory-linux.ready"
 
 
+TITLE_HELP = ("Set the folder that holds your own files first: victory-linux set GameDir=/path. "
+              "With more than one .exe in it, say which: victory-linux set GameExe=your_executable.exe")
+
+
 def check_ready(s):
     if not (ROOT / "victory.exe").exists():
         raise Problem(f"victory.exe is missing from {ROOT}. Extract the release zip again.")
     if not shutil.which("umu-run"):
         raise Problem("umu-run is missing. On CachyOS: sudo pacman -S umu-launcher")
-    if not s["GameDir"] or not (Path(s["GameDir"]) / GAME_EXE).exists():
-        raise Problem(f"Set the folder that holds {GAME_EXE} first: victory-linux set GameDir=/path")
+    if not title_exe(s):
+        raise Problem(TITLE_HELP)
     if not ready_file().exists():
         raise Problem("The Proton prefix is not set up yet: victory-linux setup")
     if not is_good_compiler(compiler()):
@@ -405,9 +429,8 @@ def check_ready(s):
 
 def prepare_shaders(s, hw, env):
     """Both steps skip what is done. Returns the first exit code that is not 0."""
-    game = Path(s["GameDir"])
     print("Step 1/2: translating shaders (skips what is done)...", flush=True)
-    first = umu([VICTORY, "shaders", win(game / "shaders.rpf"), win(game / GAME_EXE)], env)
+    first = umu([VICTORY, "shaders", win(Path(s["GameDir"]) / SHADERS), win(title_exe(s))], env)
     print("Step 2/2: compiling pipelines (skips what is done)...", flush=True)
     second = umu([VICTORY, "warm", "--jobs", max(2, round(hw.threads * 2 / 3))], env)
     return first or second
@@ -437,7 +460,7 @@ def cmd_play(a):
     lines += [f"{k}={x}" for k, x in sorted(env.items()) if k.startswith(("VICTORY_", "MIMALLOC_", "VKD3D_", "RADV_"))]
     (logs / f"settings-{stamp}.txt").write_text("\n".join(lines) + "\n")
     print(f"{tier.summary}\nlog: {logs / f'run-{stamp}.log'}", flush=True)
-    return umu([VICTORY, "run", "--console", tier.console, win(Path(s["GameDir"]) / GAME_EXE), "--execute"], env)
+    return umu([VICTORY, "run", "--console", tier.console, win(title_exe(s)), "--execute"], env)
 
 
 def cmd_warm(a):
@@ -508,8 +531,7 @@ def cmd_doctor(a):
     say(not broken, "release files in their folders", "victory-linux setup moves them")
     say((ROOT / "fidelityfx/amd_fidelityfx_upscaler_dx12.dll").exists(), "FidelityFX upscaler", "victory-linux setup", needed=False)
     say(bool(shutil.which("umu-run")), "umu-run", "sudo pacman -S umu-launcher")
-    say(bool(s["GameDir"]) and (Path(s["GameDir"]) / GAME_EXE).exists(), f"game folder: {s['GameDir'] or '(not set)'}",
-        "victory-linux set GameDir=/path")
+    say(bool(title_exe(s)), f"game folder: {s['GameDir'] or '(not set)'}", TITLE_HELP)
     say(ready_file().exists(), f"prefix: {prefix()}", "victory-linux setup")
     say(is_good_compiler(compiler()), "Microsoft's d3dcompiler_47 (Windows 10) in the prefix", COMPILER_HELP)
     say("GE-Proton" in proton(), f"proton: {proton()}", "others crash compiling shaders or entering the world; use GE-Proton",

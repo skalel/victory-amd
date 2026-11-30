@@ -95,6 +95,11 @@ class Profiles(unittest.TestCase):
             e = v.get_tier(hw(), {**v.DEFAULTS, "Quality": quality}).env
             self.assertEqual((e["VICTORY_PORT_CBV"], e["VICTORY_PORT_CONSTANTS"], e["VICTORY_PORT_CBV_PLACE"]), ("1", "1", "0"))
 
+    def test_linux_asks_what_memory_it_may_guard(self):
+        # Otherwise a buffer at a null address gets the process's own heap and stack made read-only, and the game freezes.
+        for quality in ("High", "Medium", "Low"):
+            self.assertEqual(v.get_tier(hw(), {**v.DEFAULTS, "Quality": quality}).env["VICTORY_GUARD_ASK"], "1")
+
     def test_advanced_switches_win_over_the_linux_values(self):
         s = {**v.DEFAULTS, "Extra": "VICTORY_FILE_PHYSICAL=1"}
         self.assertEqual(v.get_tier(hw(), s).env["VICTORY_FILE_PHYSICAL"], "1")
@@ -167,6 +172,57 @@ class Settings(Temp):
         self.assertEqual(s["GameDir"], str(Path.home() / "x"))
 
 
+class TitleFile(Temp):
+    """Which file of the game folder is the title's: found, never known by name."""
+
+    def files(self, *names):
+        for name in names:
+            (self.root / name).write_bytes(b"MZ")
+
+    def find(self, **s):
+        return v.title_exe({**v.DEFAULTS, "GameDir": str(self.root), **s})
+
+    def test_the_only_executable_there_is_the_title(self):
+        self.files("your_executable.exe", "shaders.rpf", "notes.txt")
+        self.assertEqual(self.find(), self.root / "your_executable.exe")
+
+    def test_victory_itself_and_the_case_of_the_name_do_not_matter(self):
+        self.files("victory.exe", "YOUR.EXE")
+        self.assertEqual(self.find(), self.root / "YOUR.EXE")
+
+    def test_of_several_none_is_guessed(self):
+        self.files("a.exe", "b.exe")
+        self.assertIsNone(self.find())
+
+    def test_the_setting_decides(self):
+        self.files("a.exe", "b.exe")
+        self.assertEqual(self.find(GameExe="b.exe"), self.root / "b.exe")
+        self.assertIsNone(self.find(GameExe="c.exe"))
+
+    def test_no_folder_or_nothing_in_it(self):
+        self.assertIsNone(self.find())
+        self.assertIsNone(self.find(GameDir=""))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        self.files("here.exe")
+        self.assertIsNone(self.find(GameDir=""))  # not the folder it was called from
+        (self.root / "here.exe").unlink()
+        self.assertIsNone(self.find(GameDir=str(self.root / "missing")))
+
+    def test_the_setting_is_a_name_and_not_a_path(self):
+        for value in ("../a.exe", "x/a.exe", "x\\a.exe"):
+            with self.subTest(value), self.assertRaises(v.Problem):
+                v.apply_setting(dict(v.DEFAULTS), f"GameExe={value}")
+
+    def test_a_folder_beside_the_launcher_is_taken_only_with_game_data_in_it(self):
+        app = self.root / "app"
+        app.mkdir()
+        self.files("your_executable.exe")
+        self.assertEqual(v.load_settings(app)["GameDir"], "")
+        self.files("shaders.rpf")
+        self.assertEqual(v.load_settings(app)["GameDir"], str(self.root))
+
+
 class Layout(Temp):
     def test_puts_files_with_backslash_names_in_their_folders(self):
         (self.root / "fidelityfx\\up.dll").write_bytes(b"new")
@@ -208,7 +264,7 @@ class Launch(Temp):
         (self.app / "version.txt").write_text("v2026.11.30.4\n")
         (self.app / "fidelityfx").mkdir()
         (self.app / "fidelityfx/amd_fidelityfx_upscaler_dx12.dll").write_bytes(b"x")
-        (self.game / "game_scarlett_master.exe").write_bytes(b"MZ")
+        (self.game / "your_executable.exe").write_bytes(b"MZ")
         (self.game / "shaders.rpf").write_bytes(b"x")
         self.calls = self.root / "calls.jsonl"
         umu = self.bin / "umu-run"
@@ -224,12 +280,12 @@ class Launch(Temp):
         (self.prefix / "victory-linux.ready").write_text("1\n")
         self.compiler.write_bytes(dll())
 
-    def run_it(self, *args, **env):
+    def run_it(self, *args, cwd=None, **env):
         base = {k: x for k, x in os.environ.items() if not k.startswith(("VICTORY_", "PROTON", "WINE", "VKD3D"))}
         base.pop("MESA_SHADER_CACHE_MAX_SIZE", None)
         base.update({"PATH": f"{self.bin}:{os.environ['PATH']}", "WINEPREFIX": str(self.prefix), "PROTONPATH": "/proton",
                      "HOME": str(self.root / "home"), **env})
-        return subprocess.run([sys.executable, str(self.app / "victory-linux"), *args], env=base,
+        return subprocess.run([sys.executable, str(self.app / "victory-linux"), *args], env=base, cwd=cwd,
                               capture_output=True, text=True)
 
     def seen(self):
@@ -245,7 +301,7 @@ class Launch(Temp):
         self.assertEqual(r.returncode, 0, r.stderr)
         (args, env, cwd), = self.seen()
         self.assertEqual(args, [f"Z:{self.app}/victory.exe".replace("/", "\\"), "run", "--console", "series-s",
-                                f"Z:{self.game}/game_scarlett_master.exe".replace("/", "\\"), "--execute"])
+                                f"Z:{self.game}/your_executable.exe".replace("/", "\\"), "--execute"])
         self.assertEqual(cwd, str(self.app))
         self.assertEqual(env["WINEPREFIX"], str(self.prefix))
         self.assertEqual(env["PROTONPATH"], "/proton")
@@ -294,6 +350,26 @@ class Launch(Temp):
     def test_play_gives_the_exit_code_of_the_title(self):
         self.configure("Precompile=Off")
         self.assertEqual(self.run_it("play", FAKE_EXIT="3").returncode, 3)
+
+    def test_a_relative_prefix_is_the_same_one_for_the_launcher_and_proton(self):
+        self.configure("Precompile=Off")
+        r = self.run_it("play", cwd=self.root, WINEPREFIX="prefix")
+        self.assertEqual(r.returncode, 0, r.stderr)  # the marker and the compiler are looked for beside the caller
+        self.assertEqual(self.seen()[0][1]["WINEPREFIX"], str(self.prefix))
+        (self.prefix / "victory-linux.ready").unlink()
+        self.assertEqual(self.run_it("setup", cwd=self.root, WINEPREFIX="prefix").returncode, 0)
+        self.assertEqual(self.seen()[1][1]["WINEPREFIX"], str(self.prefix))
+
+    def test_play_asks_which_of_several_executables_it_is(self):
+        self.configure("Precompile=Off")
+        (self.game / "other.exe").write_bytes(b"MZ")
+        r = self.run_it("play")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("GameExe", r.stderr)
+        self.assertEqual(self.seen(), [])
+        self.configure("GameExe=other.exe")
+        self.assertEqual(self.run_it("play").returncode, 0)
+        self.assertTrue(self.seen()[0][0][4].endswith("\\other.exe"))
 
     def test_play_without_a_game_folder_says_so(self):
         r = self.run_it("play")
@@ -393,7 +469,7 @@ class Launch(Temp):
         self.assertEqual(self.run_it("warm").returncode, 0)
         calls = [c[0][1:] for c in self.seen()]
         self.assertEqual(calls[0], ["shaders", f"Z:{self.game}/shaders.rpf".replace("/", "\\"),
-                                    f"Z:{self.game}/game_scarlett_master.exe".replace("/", "\\")])
+                                    f"Z:{self.game}/your_executable.exe".replace("/", "\\")])
         self.assertEqual(calls[1][:2], ["warm", "--jobs"])
 
     def test_warm_fails_when_a_step_fails(self):

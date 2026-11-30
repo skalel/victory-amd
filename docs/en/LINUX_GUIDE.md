@@ -1,11 +1,14 @@
 # Linux guide (experimental)
 
+**English** | [Русский](../ru/LINUX_GUIDE.md)
+
 `victory-linux` starts VIctory AMD on Linux through Proton. It is one Python file with no dependencies, and does on
 Linux what `VIctory.ps1` does on Windows: it looks at the PC, picks the settings, builds the shader cache and starts
 the game.
 
-**State: it reaches the 3D world with a picture, but every run so far has ended in a random freeze after one to two
-minutes. It is not playable yet.** It has been tested on [one PC](#the-pc-it-was-tested-on). See the
+**State: it reaches the 3D world and stays there, at about 20 fps on the test PC.** It used to end in a random freeze after
+one to two minutes; the launcher now works around the cause, and three runs of five minutes in the world went through.
+Longer sessions have not been tested. It has been tested on [one PC](#the-pc-it-was-tested-on): see the
 [results](#results) and the [known problems](#known-problems) before you try it.
 
 This repository and its releases contain no game content. You supply the files yourself.
@@ -17,6 +20,7 @@ This repository and its releases contain no game content. You supply the files y
 - **GE-Proton**, in Steam's `compatibilitytools.d`. With none there, umu downloads one. In the tester's experience
   other Protons crash, either while compiling shaders or when the 3D world opens.
 - Python 3.9 or newer (tested with 3.14), and `lspci` (`pciutils`).
+- A game folder with one `.exe` in it. With several, say which: `./victory-linux set GameExe=your_executable.exe`.
 - Microsoft's 64-bit `d3dcompiler_47.dll` **of Windows 10**. Many Steam games ship it, and `setup` looks for it there.
   The one winetricks installs is of Windows 8.1 and has no `cs_5_1`: with it, some of the game's passes do not compile.
 
@@ -62,6 +66,7 @@ compares the two. On top of them, on Linux:
 | Setting | Why |
 |---|---|
 | `VICTORY_PORT_CBV_PLACE=0` | With constants read in place (`VICTORY_PORT_CONSTANTS=1` and `VICTORY_PORT_CBV=1`) every frame is black on the test PC. Copied, the picture is there, and compiled shaders stay valid |
+| `VICTORY_GUARD_ASK=1` | Without it the game [freezes at random](#random-crashes-freezes): the runtime makes memory of the process itself read-only |
 | `VICTORY_FILE_PHYSICAL=0` | A committed section is already a sparse file under Wine; a second file on the disk only adds writes |
 | `d3dcompiler_47=n`, `d3d12,d3d12core=n` | Microsoft's compiler and vkd3d-proton, not Wine's own |
 | `MESA_SHADER_CACHE_MAX_SIZE=10G` | Mesa keeps 1 GB by default and drops the rest: not enough for about 60,000 pipelines |
@@ -95,36 +100,53 @@ Series S, FSR 3, locked 30, no frame generation. Intro skipped (`VICTORY_SKIP_IN
 With `VICTORY_PORT_CBV_PLACE=0`, 99.9% is lit. Only brightness was measured; whether every mesh and texture in the 3D
 world is right has not been checked.
 
-**Frame rate.** Frames with at least 500 draws, which leaves menus and loading screens out:
+**Frame rate and freezes.** Frames with at least 500 draws, which leaves menus and loading screens out:
 
-| Run | Changed | Frames | Median | p10 | 1% low | Over 100 ms | Froze after |
+| Run | Profile | Frames | Median | p10 | 1% low | Over 100 ms | End |
 |---|---|---|---|---|---|---|---|
-| 1 | nothing | 308 | 22.5 fps | 10.7 | 1.9 | 27 (8.8%) | 62 s |
-| 2 | `VICTORY_PORT_CONSTANTS=0`, `VICTORY_PORT_ALL=0` | 604 | 15.6 fps | 10.1 | 4.2 | 58 (9.6%) | 73 s |
-| 3 | as run 2, nobody at the controls | not recorded | | | | | 50 s |
-| 4 | as run 2, nobody at the controls | not recorded | | | | | 136 s |
+| 1 | Windows + `PORT_CBV_PLACE=0`, played | 308 | 22.5 fps | 10.7 | 1.9 | 27 (8.8%) | froze after 62 s |
+| 2 | as 1, `PORT_CONSTANTS=0`, `PORT_ALL=0`, played | 604 | 15.6 fps | 10.1 | 4.2 | 58 (9.6%) | froze after 73 s |
+| 3 | as 2, started by a script | not recorded | | | | | froze after 50 s |
+| 4 | as 2, started by a script | not recorded | | | | | froze after 136 s |
+| 5 | as 1, script | 4 | | | | | froze after 32 s |
+| 6 | as 1, script | 399 | 15.3 fps | 7.9 | 3.3 | 71 (17.8%) | froze after 69 s |
+| 7 | as 1, `GUARD_ASK=1`, script | 5252 | 20.7 fps | 14.6 | 6.9 | 127 (2.4%) | **no freeze**, stopped after 300 s in the world |
+| 8 | as 7, script | 5119 | 20.5 fps | 14.3 | 6.5 | 147 (2.9%) | **no freeze**, same |
+| 9 | as 7, script | 5006 | 20.3 fps | 14.1 | 7.1 | 128 (2.6%) | **no freeze**, same |
 
-Times are from the start of the log, loading included. These runs were short and in different places, so do not read
-run 1 against run 2 as a comparison, nor either of them as a benchmark.
+(`PORT_...` and `GUARD_ASK` stand for the switches of those names with the `VICTORY` prefix.) Times are from the start of
+the log, loading included. In runs 5 to 9 the script pressed Enter at the start screen and nothing else. In runs 3 and 4 it
+pressed nothing; whether somebody at the PC did was not recorded.
+
+Runs 7 to 9 are the same scene and can be compared with each other. Runs 1 to 6 are short and in different places: do not
+read them against the others. There is no measurement of this PC under Windows.
 
 ## Known problems
 
 ### Random crashes (freezes)
 
-**4 of 4 runs that reached the 3D world with a picture froze**, at a different moment each time (50 to 136 s). The
-picture stops for good while the ambient sound goes on playing. The log ends in mid-run with no error, the process
-stays alive, and it has to be killed.
+**6 of 6 runs in the 3D world without `VICTORY_GUARD_ASK=1` froze**, at a different moment each time. The picture stops for
+good while the ambient sound goes on playing. The log ends in mid-run with no error, the process stays alive, and it has
+to be killed. With the switch, which the launcher sets, 3 of 3 runs of 300 s in the world did not.
 
-What was seen in runs 3 and 4, with the threads looked at while frozen:
+What was seen in frozen runs:
 
-- The card is idle (0% busy), and the kernel logs no GPU reset or hang. Run 3 had 5 GB of RAM to spare.
-- One or two threads of the title were busy; almost all of the others were waiting.
-- In run 4, five threads stood in the runtime's own exception handler, waiting to take one lock for reading. Two of them
-  had been interrupted inside the Windows heap (`RtlReAllocateHeap`): `victory-records` and a `victory-wide` thread.
-  `victory-submit` and four other `victory-wide` threads were waiting for that same lock.
+- The card is idle (0% busy) and the kernel logs no GPU reset or hang. There was RAM to spare (5 GB in run 3).
+- Private memory of the process below 32 MB had become read-only, in whole 64 KiB blocks: the stack of the first thread
+  (`0x20000-0x110000`) and the process heap (`0x160000-0x260000`). It was so in each of the 3 frozen runs looked at
+  (4, 5 and 6), and in none of the runs with the switch.
+- In run 4, five threads stood in the runtime's write-fault handler waiting for the `GUARDS` lock, two of them interrupted
+  by a write to that heap inside `RtlReAllocateHeap`. `victory-submit` and four other `victory-wide` threads waited for the
+  same lock. One `victory-wide` thread was asking about the range `0x0-0xC0000`, another about `0x0-0x10000`.
 
-So it looks like a deadlock on the CPU. Which thread holds the lock, and why the heap's memory faults, is not known
-yet. Turning `VICTORY_PORT_CONSTANTS` and `VICTORY_PORT_ALL` off does not avoid it.
+What it comes from, by the code (`guard()` in `crates/victory-gpu/src/watch.rs`): a range whose first block is noted absent
+counts as the title's view memory, and `is_view` is not asked. Address 0 is such a hole, and the title has buffers at a null
+address. So all of `0x0-0xC0000`, and more, is made read-only. Wine keeps the first stack and the heap just there; Windows
+puts them elsewhere. An allocation made while `GUARDS` is held then faults, and the fault handler waits for `GUARDS`. Which
+thread held the lock was not seen: that last step is from the code.
+
+`VICTORY_GUARD_ASK=1` makes the runtime ask every time. What that costs in frame rate has not been measured. A fix in the
+runtime would be to ask `is_view` when the first block is only absent.
 
 ### Others
 
