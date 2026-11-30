@@ -62,7 +62,7 @@ class Profiles(unittest.TestCase):
             "Upscaler": ["FSR 4", "FSR 3", "Off"], "UpscaleQuality": ["Balanced", "Quality"],
             "FrameGen": ["Auto (newest for this card)", "FSR 3 FG", "FSR 4 FG"], "RayTracing": ["Software"],
             "Window": ["Windowed"], "Overlay": ["On"], "Mouse": ["Off"], "Performance": ["On"],
-            "Extra": ["VICTORY_RELAY=0; MIMALLOC_X=a b ;PATH=/evil;VICTORY_FILE_PHYSICAL=1"],
+            "SkipIntro": ["On"], "Extra": ["VICTORY_RELAY=0; MIMALLOC_X=a b ;PATH=/evil;VICTORY_FILE_PHYSICAL=1"],
         }.items():
             single += [{key: x} for x in values]
         pairs = [{"Console": c, "Performance": p, "Upscaler": u, "FrameGen": f, "FrameRate": r}
@@ -75,6 +75,8 @@ class Profiles(unittest.TestCase):
     def test_same_options_as_the_windows_launcher(self):
         text = PS1.read_text(encoding="utf-8-sig")
         rows = re.findall(r"^Add-Row '([^']*)' '(\w+)' @\((.*)\)\s*$", text, re.M)
+        rows += [(label, key, "'Off', 'On'") for label, key in re.findall(
+            r"CheckBox -Property @\{ Text = '([^']*)'.*Checked = \(\$s\.(\w+) -eq 'On'\)", text)]  # a row of its own here
         ours = {"Logs"}  # only on Linux
         self.assertEqual([(label, key) for label, key, _ in rows], [x for x in v.ROWS if x[1] not in ours])
         for _, key, items in rows:

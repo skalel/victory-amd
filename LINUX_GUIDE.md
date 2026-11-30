@@ -134,6 +134,9 @@ of the window that is not black, every 20 s in the world.
 | **13** | same, FSR 3 | 56-100%, one 0% (b) | 3261 | 14.3 fps | 8.2 | 15.3% | no freeze in 300 s |
 | 14 | as 11, without `GUARD_ASK=1` | not measured | 19 | | | | froze after 28 s |
 | **15** | the launcher's, `PORT_ALL=0` and more texture memory (c), played | not measured | 28925 | 13.8 fps | 9.1 | 15.8% | closed by the player after 44 min |
+| 16 | as 15, `VICTORY_KEEP_SHOWN=0`, played | not measured | 1569 | 12.5 fps | 9.4 | 13.5% | closed by the player |
+| 17 | as 15, `VICTORY_PORT_DESCRIPTORS=0`, played | not measured | 647 | 12.3 fps | 8.4 | 23.2% | closed by the player |
+| 18 | as 17, `VICTORY_RELAY=0`, played | not measured | 748 | 6.3 fps | 5.1 | 100% | closed by the player |
 
 (a) Run 10 has the same profile as 7 and shows a black world, so take these frame rates as those of black frames. An earlier
 version of this guide gave run 7 to 9's 20 fps as the result; the world had not been looked at.
@@ -203,7 +206,7 @@ popped in late, and lights changed color like strobes. **The cause is not known.
 
 **Faces or other textures missing? Try `VICTORY_PORT_ALL=0`**: add it to **Advanced switches** in the window (separated by `;`
 from what is there), or run `./victory-linux set Extra=VICTORY_PORT_ALL=0`, which replaces what is there. Faces were there in
-both sessions the player reported on with it. They were missing in the run just before run 15, whose settings differ in nothing
+all three sessions with it whose faces the player reported on. They were missing in the run just before run 15, whose settings differ in nothing
 else. So the title's memory used in place is the suspect; why is not known. It does not cure the pop-in, the strobes or the
 still mouth.
 
@@ -214,7 +217,15 @@ were not compared).
 In run 15, video memory was full for most of the time (10.7 to 10.9 of 11.5 GB). Texture refusals came in bursts in minutes
 2 to 14 and 42 to 44, and there were none in the 28 minutes between. Slots that went on showing their old texture while the new
 one was not ready (`VICTORY_KEEP_SHOWN=2`) grew from about 60,000 every two minutes (minutes 14 to 22) to about 140,000 (minutes 36 to 44).
-Whether that is what is seen has not been tested.
+
+In a video of 18 seconds of run 17 the scene is black for 4.6 s, in 14 stretches of up to 1.1 s, often right beside bursts of white, and a
+light turns red and blue from one frame of the game to the next. Single red or blue frames are in a video of run 16 too. Tried against
+it, one run each, and **none is a cure**:
+
+- `VICTORY_KEEP_SHOWN=0` (run 16): textures pop in at each turn of the camera, more than before.
+- `VICTORY_PORT_DESCRIPTORS=0` (run 17). With `1`, 168 to 260 descriptor records a frame are missed and found later, if their page
+  is among the 16 of about 280 looked at. A real fault, and not this one.
+- `VICTORY_RELAY=0` (run 18), which makes the runtime wait for the card at every step: no difference seen, at half the frame rate.
 
 ### Others
 

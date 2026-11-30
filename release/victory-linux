@@ -35,7 +35,7 @@ DEFAULTS = {
     "GameDir": "", "GameExe": "", "Quality": "Auto", "Resolution": "Auto", "Console": "Auto", "FrameRate": "Locked 30",
     "RayTracing": "Off", "Window": "Borderless", "Overlay": "Off", "Mouse": "On", "Performance": "Off",
     "Upscaler": "Auto", "UpscaleQuality": "Performance", "FrameGen": "Off", "Precompile": "On", "Ultrawide": "Off",
-    "Logs": "On", "Extra": "",
+    "SkipIntro": "Off", "Logs": "On", "Extra": "",
 }
 CHOICES = {
     "Quality": ["Auto", "High", "Medium", "Low"], "Resolution": ["Auto", "1080p", "1440p", "4K"],
@@ -45,6 +45,7 @@ CHOICES = {
     "FrameGen": ["Off", "Auto (newest for this card)", "FSR 3 FG", "FSR 4 FG"], "RayTracing": ["Off", "Software"],
     "Window": ["Borderless", "Windowed"], "Overlay": ["Off", "On"], "Mouse": ["On", "Off"],
     "Performance": ["Off", "On"], "Precompile": ["On", "Off"], "Logs": ["On", "Off"],
+    "SkipIntro": ["Off", "On"],
     # Nothing is done with it: the resolution and ultrawide mod of the Windows launcher is not set up here. (A saved
     # Auto, from before v2026.11.30.7, counts as Off, as it does there.)
     "Ultrawide": ["Off", "On"],
@@ -268,6 +269,7 @@ def get_tier(hw, s, linux=True):
             e["VICTORY_FIDELITYFX_FRAMEGEN"] = "0"
             res = f"{profile}, native (performance mode turns FSR and frame gen off on Series X)"
         res = f"{res}, performance mode"
+    e["VICTORY_SKIP_INTRO"] = "1" if s["SkipIntro"] == "On" else "0"
     if linux:
         e.update(LINUX)
     for pair in s["Extra"].split(";"):
@@ -604,7 +606,7 @@ ROWS = (
     ("Upscaler", "Upscaler"), ("Upscale quality", "UpscaleQuality"), ("Frame generation", "FrameGen"),
     ("Ray tracing", "RayTracing"), ("Window", "Window"), ("Ultrawide", "Ultrawide"), ("F3 overlay at start", "Overlay"),
     ("Mouse and keyboard", "Mouse"), ("Performance mode", "Performance"), ("Compile shaders first", "Precompile"),
-    ("Write logs", "Logs"),
+    ("Skip intro movie", "SkipIntro"), ("Write logs", "Logs"),
 )
 HELP = {
     "Console": "Series S (Auto picks it): recommended. Steadier fps, less memory, vehicle damage and physics look right.\n"
@@ -619,6 +621,7 @@ HELP = {
     "Performance": "Uses less video memory and RAM: textures at most 512 px, smaller spare buffers.\n"
                    "On Series X it also turns off FSR and frame generation.",
     "Ultrawide": "Not on Linux yet: the resolution and ultrawide mod of the Windows launcher is not set up here.",
+    "SkipIntro": "Fast-forwards the startup videos. Cutscenes in the game are not affected.",
     "Logs": "On: each run writes its log, its settings and its frame times to the logs folder. For FPS and bug reports.\n"
             "Off: nothing is written, and the game says only errors: less work for the CPU and the disk.",
     "Precompile": "Before every start, compiles the shaders earlier sessions met, so play does not stutter.\n"

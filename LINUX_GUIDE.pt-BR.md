@@ -136,6 +136,9 @@ janela que não está preta, medida a cada 20 s no mundo.
 | **13** | igual, FSR 3 | 56-100%, um 0% (b) | 3261 | 14,3 fps | 8,2 | 15,3% | sem travar em 300 s |
 | 14 | como a 11, sem `GUARD_ASK=1` | não medido | 19 | | | | travou aos 28 s |
 | **15** | o do launcher, `PORT_ALL=0` e mais memória para texturas (c), jogado | não medido | 28925 | 13.8 fps | 9.1 | 15.8% | fechado pelo jogador após 44 min |
+| 16 | como a 15, `VICTORY_KEEP_SHOWN=0`, jogado | não medido | 1569 | 12.5 fps | 9.4 | 13.5% | fechado pelo jogador |
+| 17 | como a 15, `VICTORY_PORT_DESCRIPTORS=0`, jogado | não medido | 647 | 12.3 fps | 8.4 | 23.2% | fechado pelo jogador |
+| 18 | como a 17, `VICTORY_RELAY=0`, jogado | não medido | 748 | 6.3 fps | 5.1 | 100% | fechado pelo jogador |
 
 (a) A execução 10 tem o mesmo perfil da 7 e mostra um mundo preto, então entenda essas taxas como as de quadros pretos. Uma
 versão anterior deste guia dava os 20 fps das execuções 7 a 9 como resultado; a imagem do mundo não tinha sido conferida.
@@ -205,7 +208,7 @@ voltavam e apareciam tarde, e luzes mudavam de cor como estrobos. **A causa não
 
 **Faltam rostos ou outras texturas? Tente `VICTORY_PORT_ALL=0`**: acrescente em **Advanced switches**, na janela (separado por
 `;` do que já estiver lá), ou rode `./victory-linux set Extra=VICTORY_PORT_ALL=0`, que substitui o que estiver lá. Os rostos
-apareceram nas duas sessões relatadas pelo jogador com ele. Faltavam na execução logo antes da 15, cujas configurações não
+apareceram nas três sessões com ele em que o jogador falou deles. Faltavam na execução logo antes da 15, cujas configurações não
 diferem em mais nada. Então a suspeita é a memória do jogo usada no lugar; o porquê não é conhecido. Isso não cura as texturas
 que aparecem tarde, os estrobos nem a boca parada.
 
@@ -216,7 +219,16 @@ não foram comparados).
 Na execução 15 a VRAM ficou cheia na maior parte do tempo (10,7 a 10,9 de 11,5 GB). As recusas de textura vieram em rajadas nos
 minutos 2 a 14 e 42 a 44, e não houve nenhuma nos 28 minutos entre elas. Os slots que continuaram mostrando a textura antiga
 enquanto a nova não ficava pronta (`VICTORY_KEEP_SHOWN=2`) passaram de cerca de 60.000 a cada dois minutos (minutos 14
-a 22) para cerca de 140.000 (minutos 36 a 44). Se é isso que se vê, não foi testado.
+a 22) para cerca de 140.000 (minutos 36 a 44).
+
+Num vídeo de 18 segundos da execução 17, a cena fica preta por 4,6 s, em 14 trechos de até 1,1 s, muitas vezes ao lado de estouros de
+branco, e uma luz vira vermelha e azul de um quadro do jogo para o outro. Quadros isolados em vermelho ou azul também estão num vídeo da
+execução 16. Foi tentado contra isso, uma execução de cada, e **nada cura**:
+
+- `VICTORY_KEEP_SHOWN=0` (execução 16): as texturas aparecem tarde a cada giro da câmera, mais que antes.
+- `VICTORY_PORT_DESCRIPTORS=0` (execução 17). Com `1`, de 168 a 260 registros de descritores por quadro passam despercebidos e são
+  achados depois, se a página deles estiver entre as 16 conferidas de cerca de 280. É uma falha real, e não é esta.
+- `VICTORY_RELAY=0` (execução 18), que faz o runtime esperar a placa a cada passo: nenhuma diferença vista, com metade dos fps.
 
 ### Outros
 
