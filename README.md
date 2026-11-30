@@ -13,6 +13,7 @@ This repository and its releases contain no game content. You supply the files y
 | RAM | 16 GB, pagefile on an SSD | 32 GB |
 | OS | Windows 10 (64-bit) | Windows 11 |
 | Driver | Current AMD Adrenalin | Current AMD Adrenalin |
+| Linux | Experimental, not playable yet: see [LINUX_GUIDE.md](LINUX_GUIDE.md) | |
 
 NVIDIA and Intel GPUs are not supported.
 
@@ -24,6 +25,10 @@ NVIDIA and Intel GPUs are not supported.
 4. Click **Warm Shaders** once and let it finish, then click **PLAY**.
 
 The launcher detects your GPU generation, VRAM, RAM and CPU threads and picks settings to match. Settings are saved to `victory.ini` next to the launcher.
+
+## Linux (experimental)
+
+`victory-linux` (in [`release/`](release)) starts the game through GE-Proton with the profiles of the Windows launcher. On the one PC it was tested on (CachyOS, RX 6750 XT) it reaches the 3D world, and then freezes at random after one to two minutes. Setup, the test PC, results and known problems are in [LINUX_GUIDE.md](LINUX_GUIDE.md).
 
 ## Launcher options
 
@@ -68,6 +73,7 @@ A controller works as well.
 - **Stutter in new areas:** run **Warm Shaders** again. If visuals are broken after an update, use **Fix Shaders** and then **Warm Shaders**.
 - **Out of memory / exits mid-game:** set Console profile to Series S and Quality to Low, and make sure the pagefile is on an SSD and system managed.
 - **Textures load late or look wrong:** lower Quality one step; close other GPU-heavy apps.
+- **Linux:** see the known problems in [LINUX_GUIDE.md](LINUX_GUIDE.md#known-problems), the random freezes among them.
 - **Reporting a bug:** attach the `run-*.log` and `settings-*.txt` from the same launch (Logs button).
 
 ## Credits

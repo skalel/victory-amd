@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""VIctory launcher for Linux: detects the PC, picks the settings VIctory.ps1 would, runs the game in Proton (umu).
+
+Settings live in victory.ini beside this file, the same file VIctory.ps1 uses.
+Environment: WINEPREFIX and PROTONPATH choose the prefix and the Proton; VKD3D_CONFIG, MANGOHUD and the like pass through.
+"""
+import argparse
+import csv
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from collections import namedtuple
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+GAME_EXE = "game_scarlett_master.exe"
+PORTED_FROM = "v2026.11.30.4"  # the release whose VIctory.ps1 the profiles below were taken from
+
+Hardware = namedtuple("Hardware", "gpu gen vram_gb ram_gb threads cpu")
+Tier = namedtuple("Tier", "env console summary")
+FrameStats = namedtuple("FrameStats", "frames median_fps p10_fps low1_fps")
+
+
+class Problem(Exception):
+    """Something the user has to fix; shown without a traceback."""
+
+
+# ---------- settings ----------
+DEFAULTS = {
+    "GameDir": "", "Quality": "Auto", "Resolution": "Auto", "Console": "Auto", "FrameRate": "Locked 30",
+    "RayTracing": "Off", "Window": "Borderless", "Overlay": "Off", "Mouse": "On", "Performance": "Off",
+    "Upscaler": "Auto", "UpscaleQuality": "Performance", "FrameGen": "Off", "Precompile": "On", "Ultrawide": "Auto",
+    "Extra": "",
+}
+CHOICES = {
+    "Quality": ["Auto", "High", "Medium", "Low"], "Resolution": ["Auto", "1080p", "1440p", "4K"],
+    "Console": ["Auto", "Series S", "Series X (heavier)"],
+    "FrameRate": ["Locked 30", "Locked 30 + Frame Gen", "Uncapped (unstable)"],
+    "Upscaler": ["Auto", "FSR 4", "FSR 3", "Off"], "UpscaleQuality": ["Performance", "Balanced", "Quality"],
+    "FrameGen": ["Off", "Auto (newest for this card)", "FSR 3 FG", "FSR 4 FG"], "RayTracing": ["Off", "Software"],
+    "Window": ["Borderless", "Windowed"], "Overlay": ["Off", "On"], "Mouse": ["On", "Off"],
+    "Performance": ["Off", "On"], "Precompile": ["On", "Off"],
+    # The ultrawide mod of the Windows launcher is not set up here.
+    "Ultrawide": ["Auto", "Off"],
+}
+
+
+def load_settings(root):
+    s = dict(DEFAULTS)
+    ini = root / "victory.ini"
+    if ini.exists():
+        for line in ini.read_text(encoding="utf-8-sig").splitlines():
+            if m := re.match(r"(\w+)=(.*)$", line):
+                s[m[1]] = m[2]
+    if not s["GameDir"]:
+        s["GameDir"] = next((str(d) for d in (root.parent, root) if (d / GAME_EXE).exists()), "")
+    return s
+
+
+def save_settings(root, s):
+    (root / "victory.ini").write_text("".join(f"{k}={x}\n" for k, x in s.items()), encoding="utf-8")
+
+
+def apply_setting(s, pair):
+    key, sep, value = pair.partition("=")
+    if not sep or key not in DEFAULTS:
+        raise Problem(f"Use KEY=VALUE, with one of: {', '.join(DEFAULTS)}")
+    value = value.strip()
+    if key in CHOICES:
+        value = next((c for c in CHOICES[key] if c.lower() == value.lower()), None)
+        if value is None:
+            raise Problem(f"{key}: choose one of: {', '.join(CHOICES[key])}")
+    elif "\n" in value or "\r" in value:
+        raise Problem(f"{key}: one line only")
+    elif key == "GameDir" and value:
+        value = os.path.abspath(os.path.expanduser(value))
+    s[key] = value
+
+
+# ---------- hardware ----------
+def find_gpu(drm=Path("/sys/class/drm")):
+    """PCI slot and VRAM (GB) of the AMD card with the most memory."""
+    best = None
+    for dev in drm.glob("card[0-9]*/device"):
+        try:
+            if (dev / "vendor").read_text().strip() != "0x1002":
+                continue
+            vram = int((dev / "mem_info_vram_total").read_text())
+        except (OSError, ValueError):
+            continue
+        if best is None or vram > best[1]:
+            best = (dev.resolve().name, vram)
+    return best and (best[0], round(best[1] / 2**30))
+
+
+def gpu_generation(name):
+    m = re.search(r"RX\s*([679])\d{3}", name)
+    return {"6": "RDNA2", "7": "RDNA3", "9": "RDNA4"}[m[1]] if m else "Unknown"
+
+
+def get_hardware():
+    gpu = find_gpu()
+    name = "no AMD card found"
+    if gpu:
+        name = "AMD Radeon"
+        try:
+            out = subprocess.run(["lspci", "-s", gpu[0]], capture_output=True, text=True).stdout
+            if m := re.search(r"\[(Radeon[^\]]*)\]", out):
+                name = m[1]
+        except OSError:
+            pass
+    meminfo = re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text())
+    cpu = re.search(r"model name\s*:\s*(.+)", Path("/proc/cpuinfo").read_text())
+    return Hardware(name, gpu_generation(name), gpu[1] if gpu else 0, round(int(meminfo[1]) / 2**20),
+                    os.cpu_count() or 1, cpu[1].strip() if cpu else "?")
+
+
+# ---------- profiles (ported from VIctory.ps1; tests/ compares them with it) ----------
+def switches(text):
+    return dict(x.split("=", 1) for x in text.split())
+
+
+BASE = switches("""
+VICTORY_FSR_PC=1 VICTORY_AMBIENT=0.75 VICTORY_AMBIENT_AIR=1.5 VICTORY_AMBIENT_REFLECT=1 VICTORY_SCALAR_SPLITS=0
+VICTORY_FRAMEGEN_AHEAD=1 VICTORY_FRAMEGEN_HUDLESS=1 VICTORY_COMPUTE_WAIT_MS=5000 VICTORY_COMPUTE_LATE_WAIT_MS=400
+VICTORY_HELPER_PRIORITY=1 VICTORY_SUBMIT_FRAMES=2 VICTORY_CARD_STEPS=2 VICTORY_PLACED_ORDER=1 VICTORY_FETCH_CHECK=1
+VICTORY_TEXTURE_NO_WAIT=1 VICTORY_TEXTURE_LOOK_MS=350 VICTORY_RELAY=2 VICTORY_WIDE_BACK=1 VICTORY_WIDE_SPIN=100
+VICTORY_CARD_REHASH_RUNS=1 VICTORY_JOIN_COPIES=1 VICTORY_JOIN_BARRIERS=1 VICTORY_UP_QUEUE=1 VICTORY_INDIRECT_WINDOW=0
+VICTORY_RELAY_COPY=1 VICTORY_INDIRECT_BATCH=1 VICTORY_MAP_THREADS=1 VICTORY_CARD_AWAKE=1 VICTORY_SHOW_AFTER=1
+VICTORY_KEEP_SHOWN=2 VICTORY_TEXTURE_AWAY_MS=10000 VICTORY_THIN=1 VICTORY_THIN_THREADS=4 VICTORY_LAND_THREADS=3
+VICTORY_LAND_SKIP=1 VICTORY_JOIN_PARTS=16 VICTORY_UPLOAD_AHEAD=1 VICTORY_HOLES_ONCE=30 VICTORY_FILE_CACHE=1
+VICTORY_WC_NO_BACK=1 VICTORY_WC_KEEP_STORES=1
+VICTORY_CLOSED_PLAN=1 VICTORY_PORT_JOURNAL=1 VICTORY_PORT_GUARD=1 VICTORY_PORT_DESCRIPTORS=1
+VICTORY_SWEEP_ASYNC=1 VICTORY_LIBRARY=1 VICTORY_LIBRARY_STORE_LATER=1 VICTORY_LIBRARY_SAVE_S=60 VICTORY_PIPELINE_BOOK=1
+VICTORY_PIPELINE_WORKERS=4 VICTORY_RESIDENCY=1 VICTORY_SEGMENT_TIGHT=92 VICTORY_STAGING_IDLE_MS=1500
+VICTORY_WINDOW_IDLE_MS=2500 VICTORY_SCRATCH_SPARE_MB=128 VICTORY_READ_KEEP_MB=16 VICTORY_WAIT_RESIDENT=textures
+VICTORY_KEEP_FREED=0 VICTORY_LIST_IDLE_MOST=1024 VICTORY_LIST_IDLE_TRIM_S=60 VICTORY_LATE_WAIT_LISTS=160
+VICTORY_BURY_LAG=4 VICTORY_SNAPSHOT_POOL=32 VICTORY_MEMORY_MAP=0 VICTORY_FILE_PHYSICAL=auto
+VICTORY_STAGING_BAR=0 VICTORY_SEND_BAR=0
+VICTORY_VIEW_HEAP_BITS=22 VICTORY_SKIP_PIPELINES=240cb516c1af0bc3
+VICTORY_KBM_PC=1 VICTORY_PANEL=1
+VICTORY_PORT_CONSTANTS=1 VICTORY_PORT_ALL=1 VICTORY_CARD_BUFFERS_MIN_MB=1 VICTORY_WINDOW_KB=512
+VICTORY_PORT_CBV=1 VICTORY_FSR_4K=performance VICTORY_FILL_TITLE=2
+MIMALLOC_PURGE_DELAY=0 MIMALLOC_ARENA_EAGER_COMMIT=0
+VICTORY_WINDOWS_BAR_MB=1024 VICTORY_CARD_WINDOWS_MB=2560
+""")
+QUALITY = {
+    "High": switches("VICTORY_TEXTURE_MAX=1024 VICTORY_CARD_BUFFERS_MB=512"),
+    "Medium": switches("""
+        VICTORY_TEXTURE_MAX=1024 VICTORY_TEXTURE_ROOM_PERCENT=75 VICTORY_TEXTURE_KEEP_PERCENT=60
+        VICTORY_CARD_BUFFERS_MB=1024 VICTORY_CARD_WINDOWS_MB=768 VICTORY_CARD_WINDOWS_PERCENT=70
+        VICTORY_CARD_ROOM_FOR_TARGETS_MB=2560"""),
+    "Low": switches("""
+        VICTORY_TEXTURE_MAX=512 VICTORY_TEXTURE_KEEP_PERCENT=40 VICTORY_TEXTURE_ROOM_PERCENT=65
+        VICTORY_TEXTURE_STAGE_MB=64 VICTORY_CARD_BUFFERS_MIN_KB=128 VICTORY_CARD_BUFFERS_MB=768
+        VICTORY_CARD_ROOM_FOR_TARGETS_MB=2048 VICTORY_SEGMENT_TIGHT=85 VICTORY_WINDOW_BUDGET_MB=96
+        VICTORY_CARD_WINDOWS_MB=384 VICTORY_CARD_WINDOWS_PERCENT=65"""),
+}
+POOLS = switches("""
+VICTORY_LIST_IDLE_MOST=128 VICTORY_LIST_IDLE_TRIM_S=30 VICTORY_LATE_WAIT_LISTS=128 VICTORY_SNAPSHOT_POOL=24
+VICTORY_STAGING_MAX_MB=96 VICTORY_STAGING_IDLE_MS=1000 VICTORY_WINDOW_IDLE_MS=2000 VICTORY_READ_KEEP_MB=8
+VICTORY_SEND_SPARE_MB=128 VICTORY_SCRATCH_SPARE_MB=128
+""")
+# Under Wine a committed section is already a sparse file, free until touched; backing it with a file
+# on the disk as well only adds writes (to a compressed, copy-on-write one on btrfs).
+LINUX = {"VICTORY_FILE_PHYSICAL": "0"}
+# With VICTORY_PORT_CONSTANTS=1 and VICTORY_PORT_CBV=1, shaders read the title's constants in its own memory, and on
+# vkd3d-proton and RADV every frame comes out black (measured: GE-Proton11-15, Mesa 26.3.1, Navi 22). Copied, they work;
+# the shaders stay the same ones, so nothing is translated or compiled again.
+LINUX["VICTORY_PORT_CBV_PLACE"] = "0"
+
+
+def get_tier(hw, s, linux=True):
+    plain = {k: re.sub(r" \(.*$", "", s[k]) for k in ("Console", "Upscaler", "FrameGen")}
+    newer = hw.gen in ("RDNA2", "RDNA3", "RDNA4")
+    q = s["Quality"]
+    if q == "Auto":
+        q = "High" if hw.vram_gb >= 16 else "Medium" if hw.vram_gb >= 12 else "Low"
+    e = dict(QUALITY.get(q, {}))
+    e["VICTORY_FILE_PHYSICAL"] = "1" if hw.ram_gb < 24 else "0"
+    e.update(POOLS)
+    t = hw.threads
+    e["VICTORY_PIPELINE_WORKERS"] = str(max(2, min(6, round(t / 4))))
+    if t >= 16:
+        e["VICTORY_THIN_THREADS"], e["VICTORY_LAND_THREADS"] = "8", "4"
+    elif t >= 12:
+        e["VICTORY_THIN_THREADS"] = "6"
+    else:
+        e["VICTORY_THIN_THREADS"], e["VICTORY_LAND_THREADS"], e["VICTORY_JOIN_PARTS"] = "4", "2", "12"
+    if t <= 12:
+        e["VICTORY_HELPER_PRIORITY"], e["VICTORY_SUBMIT_FRAMES"] = "0", "1"
+
+    res = s["Resolution"]
+    if res == "Auto":
+        res = "1440p" if hw.vram_gb >= 16 else "1080p"
+    e["VICTORY_DISPLAY_MODE"] = {"4K": "3840x2160", "1440p": "2560x1440"}.get(res, "1920x1080")
+    profile = "Series S" if plain["Console"] == "Auto" else plain["Console"]
+    console = "series-x" if profile == "Series X" else "series-s"
+    if console == "series-s":
+        e["VICTORY_FSR_4K"] = "0"
+    res = f"{res} {profile}"
+
+    up = plain["Upscaler"]
+    if up == "Auto":
+        up = "FSR 4" if hw.gen == "RDNA4" else "FSR 3"
+    if up == "FSR 4" and not newer:
+        up = "FSR 3"
+    if up == "Off":
+        e["VICTORY_FSR_4K"], e["VICTORY_FSR_PC"] = "0", "0"
+    else:
+        if up == "FSR 3":
+            e["VICTORY_FSR_VERSION"] = "3"
+        if e.get("VICTORY_FSR_4K") != "0":
+            e["VICTORY_FSR_4K"] = s["UpscaleQuality"].lower()
+    fg = plain["FrameGen"]
+    if fg == "Auto":
+        fg = "FSR 4 FG" if hw.gen == "RDNA4" else "FSR 3 FG"
+    if s["FrameRate"] == "Locked 30 + Frame Gen" and fg == "Off":
+        fg = "FSR 3 FG"
+    if fg == "FSR 4 FG" and not newer:
+        fg = "FSR 3 FG"
+    if up == "Off":
+        fg = "Off"
+    res = f"{res}, {up}" + (f" + {fg}" if fg != "Off" else "")
+    interval = {"Locked 30": "33.333", "Locked 30 + Frame Gen": "33.333", "Uncapped (unstable)": "16.667"}
+    if s["FrameRate"] in interval:
+        e["VICTORY_FRAME_INTERVAL_MS"] = interval[s["FrameRate"]]
+        e["VICTORY_VSYNC"], e["VICTORY_ALLOW_TEARING"] = "0", "1"
+    e["VICTORY_FIDELITYFX_FRAMEGEN"] = {"FSR 3 FG": "1", "FSR 4 FG": "4"}.get(fg, "0")
+    if s["RayTracing"] == "Software":
+        e["VICTORY_BVH_BUILDER"] = "1"
+    e["VICTORY_WINDOW_MODE"] = "borderless" if s["Window"] == "Borderless" else "windowed"
+    if s["Mouse"] == "Off":
+        e["VICTORY_KBM_PC"] = "0"
+    if s["Overlay"] == "Off":
+        e["VICTORY_PANEL"] = "0"
+    if s["Performance"] == "On":
+        e.update(switches("VICTORY_TEXTURE_MAX=512 VICTORY_FSR_4K=0 VICTORY_STAGING_MAX_MB=96 "
+                          "VICTORY_READ_KEEP_MB=8 VICTORY_LIST_IDLE_MOST=128"))
+        if console == "series-x" and up != "Off":
+            e["VICTORY_FIDELITYFX_FRAMEGEN"] = "0"
+            res = f"{profile}, native (performance mode turns FSR and frame gen off on Series X)"
+        res = f"{res}, performance mode"
+    if linux:
+        e.update(LINUX)
+    for pair in s["Extra"].split(";"):
+        if m := re.match(r"((?:VICTORY|MIMALLOC)_\w+)=(.*)$", pair.strip()):
+            e[m[1]] = m[2].strip()
+    return Tier({**BASE, **e}, console, f"{q} quality, {res}, {s['FrameRate']}")
+
+
+# ---------- files ----------
+def fix_layout(root):
+    r"""Some Linux unzip tools turn `fidelityfx\x.dll` of the release zip into a file of that very name."""
+    moved = []
+    for path in sorted(root.glob("*\\*")):
+        parts = path.name.split("\\")
+        if not path.is_file() or any(p in ("", ".", "..") for p in parts):
+            continue
+        to = root.joinpath(*parts)
+        if not to.parent.resolve().is_relative_to(root.resolve()):
+            continue
+        if to.exists():
+            if to.read_bytes() != path.read_bytes():
+                raise Problem(f"Both {path} and {to} exist and differ. Extract the release zip again into an empty folder.")
+            path.unlink()
+        else:
+            to.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(to)
+        moved.append("/".join(parts))
+    return moved
+
+
+def win(path):
+    return "Z:" + str(path).replace("/", "\\")
+
+
+def prefix():
+    data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
+    return Path(os.environ.get("WINEPREFIX") or Path(data) / "victory-linux/prefix")
+
+
+def proton():
+    """The newest GE-Proton installed for Steam; umu downloads one when there is none."""
+    if os.environ.get("PROTONPATH"):
+        return os.environ["PROTONPATH"]
+    found = []
+    for base in (Path.home() / ".local/share/Steam/compatibilitytools.d", Path.home() / ".steam/root/compatibilitytools.d",
+                 Path("/usr/share/steam/compatibilitytools.d")):
+        found += [p for p in base.glob("GE-Proton*") if (p / "proton").exists()]
+    return str(max(found, key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])) if found else "GE-Proton"
+
+
+def is_running():
+    """Whether this copy of victory.exe runs. By its first argument: the process goes by the name of a thread ("main")."""
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if cmdline.read_bytes().split(b"\0")[0] == VICTORY.encode():
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def compiler():
+    return prefix() / "drive_c/windows/system32/d3dcompiler_47.dll"
+
+
+def is_good_compiler(path):
+    """Microsoft's 64-bit d3dcompiler_47 of Windows 10. VIctory asks for shader model 5.1, which Windows 8.1's (the one
+    winetricks installs) and Wine's own do not have; with either, the game's own passes (the two-plane composer among them) fail."""
+    try:
+        data = path.read_bytes()
+        pe = int.from_bytes(data[60:64], "little")
+        return (data[:2] == b"MZ" and data[pe:pe + 6] == b"PE\0\0\x64\x86" and b"cs_5_1" in data
+                and b"Wine builtin" not in data)
+    except OSError:
+        return False
+
+
+def find_compiler():
+    """Many games ship it."""
+    common = Path.home() / ".local/share/Steam/steamapps/common"
+    for depth in range(1, 5):
+        for path in sorted(common.glob("*/" * depth + "d3dcompiler_47.dll")):
+            if is_good_compiler(path):
+                return path
+    return None
+
+
+COMPILER_HELP = ("Microsoft's 64-bit d3dcompiler_47.dll of Windows 10 is not in the prefix; without it shaders do not compile. "
+                 "Windows 10 has it in C:\\Windows\\System32 and many games ship it: "
+                 "victory-linux setup --d3dcompiler /path/to/d3dcompiler_47.dll")
+
+
+def install_compiler(given):
+    if given and not is_good_compiler(Path(given)):
+        raise Problem(f"{given} is not the one needed. {COMPILER_HELP}")
+    if not given and is_good_compiler(compiler()):
+        return
+    source = Path(given) if given else find_compiler()
+    if not source:
+        raise Problem(COMPILER_HELP)
+    to = compiler()
+    to.parent.mkdir(parents=True, exist_ok=True)
+    to.unlink(missing_ok=True)  # Proton may have put a link to its own file there
+    shutil.copyfile(source, to)
+    print(f"d3dcompiler_47 from {source}")
+
+
+# ---------- running ----------
+def proton_env(proton_log=False):
+    env = {k: x for k, x in os.environ.items() if not k.startswith(("VICTORY_", "MIMALLOC_")) and k != "PROTON_LOG"}
+    env.update(WINEPREFIX=str(prefix()), PROTONPATH=proton(), GAMEID=env.get("GAMEID", "umu-victory"))
+    # Wine's own HLSL compiler cannot build VIctory's shaders; vkd3d-proton must be the D3D12 there is.
+    ours = "d3dcompiler_47=n;d3d12,d3d12core=n"
+    env["WINEDLLOVERRIDES"] = f"{ours};{env['WINEDLLOVERRIDES']}" if env.get("WINEDLLOVERRIDES") else ours
+    # Mesa keeps 1 GB by default and drops the rest: not enough for the tens of thousands of pipelines here.
+    env.setdefault("MESA_SHADER_CACHE_MAX_SIZE", "10G")
+    if proton_log:
+        env["PROTON_LOG"] = "1"
+    return env
+
+
+def game_env(s, tier, **kw):
+    env = proton_env(**kw)
+    env.update(VICTORY_GAME_DIR=win(s["GameDir"]), VICTORY_CACHE_DIR=win(ROOT / "cache"),
+               VICTORY_DATA_DIR=win(ROOT / "data"), VICTORY_FIDELITYFX_DIR=win(ROOT / "fidelityfx"), VICTORY_LOG="info")
+    env.update(tier.env)
+    return env
+
+
+# As a Windows path: given the Unix one, Proton starts it detached from the console and its output is lost.
+VICTORY = win(ROOT / "victory.exe")
+
+
+def umu(args, env):
+    return subprocess.run(["umu-run", *map(str, args)], env=env, cwd=ROOT).returncode
+
+
+def ready_file():
+    return prefix() / "victory-linux.ready"
+
+
+def check_ready(s):
+    if not (ROOT / "victory.exe").exists():
+        raise Problem(f"victory.exe is missing from {ROOT}. Extract the release zip again.")
+    if not shutil.which("umu-run"):
+        raise Problem("umu-run is missing. On CachyOS: sudo pacman -S umu-launcher")
+    if not s["GameDir"] or not (Path(s["GameDir"]) / GAME_EXE).exists():
+        raise Problem(f"Set the folder that holds {GAME_EXE} first: victory-linux set GameDir=/path")
+    if not ready_file().exists():
+        raise Problem("The Proton prefix is not set up yet: victory-linux setup")
+    if not is_good_compiler(compiler()):
+        raise Problem(COMPILER_HELP)
+    if is_running():
+        raise Problem("The game is already running (it may still be starting). Close it first.")
+    for name in fix_layout(ROOT):
+        print(f"moved into place: {name}")
+
+
+def prepare_shaders(s, hw, env):
+    """Both steps skip what is done. Returns the first exit code that is not 0."""
+    game = Path(s["GameDir"])
+    print("Step 1/2: translating shaders (skips what is done)...", flush=True)
+    first = umu([VICTORY, "shaders", win(game / "shaders.rpf"), win(game / GAME_EXE)], env)
+    print("Step 2/2: compiling pipelines (skips what is done)...", flush=True)
+    second = umu([VICTORY, "warm", "--jobs", max(2, round(hw.threads * 2 / 3))], env)
+    return first or second
+
+
+def cmd_play(a):
+    s, hw = load_settings(ROOT), get_hardware()
+    tier = get_tier(hw, s)
+    env = game_env(s, tier, proton_log=a.proton_log)
+    if a.dry_run:
+        print(f"# {tier.summary}\n# prefix={env['WINEPREFIX']} proton={env['PROTONPATH']}")
+        print("\n".join(f"{k}={x}" for k, x in sorted(env.items()) if k.startswith(("VICTORY_", "MIMALLOC_"))))
+        return 0
+    check_ready(s)
+    if s["Precompile"] != "Off":
+        try:
+            prepare_shaders(s, hw, env)
+        except KeyboardInterrupt:
+            print("\nSkipped; starting the game.")
+    logs = ROOT / "logs"
+    logs.mkdir(exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    env["VICTORY_LOG_FILE"] = win(logs / f"run-{stamp}.log")
+    env["VICTORY_FRAME_TIMES_FILE"] = win(logs / f"frames-{stamp}.csv")
+    lines = [f"{hw.cpu} | {hw.threads} threads | {hw.ram_gb} GB RAM | {hw.gpu} {hw.gen} {hw.vram_gb} GB", tier.summary,
+             f"console={tier.console}", f"proton={env['PROTONPATH']}"]
+    lines += [f"{k}={x}" for k, x in sorted(env.items()) if k.startswith(("VICTORY_", "MIMALLOC_", "VKD3D_", "RADV_"))]
+    (logs / f"settings-{stamp}.txt").write_text("\n".join(lines) + "\n")
+    print(f"{tier.summary}\nlog: {logs / f'run-{stamp}.log'}", flush=True)
+    return umu([VICTORY, "run", "--console", tier.console, win(Path(s["GameDir"]) / GAME_EXE), "--execute"], env)
+
+
+def cmd_warm(a):
+    s, hw = load_settings(ROOT), get_hardware()
+    check_ready(s)
+    return prepare_shaders(s, hw, game_env(s, get_tier(hw, s)))
+
+
+def cmd_setup(a):
+    for name in fix_layout(ROOT):
+        print(f"moved into place: {name}")
+    if not shutil.which("umu-run"):
+        raise Problem("umu-run is missing. On CachyOS: sudo pacman -S umu-launcher")
+    if ready_file().exists():
+        print(f"prefix already made: {prefix()}")
+    else:
+        prefix().mkdir(parents=True, exist_ok=True)
+        env = proton_env()
+        print(f"prefix: {prefix()}\nproton: {env['PROTONPATH']}\nInstalling vcrun2022 (from Microsoft)...", flush=True)
+        code = umu(["winetricks", "vcrun2022"], env)
+        if code:
+            raise Problem(f"winetricks ended with code {code}; nothing was marked as done. Run setup again.")
+        ready_file().write_text(f"{env['PROTONPATH']}\n")
+    install_compiler(a.d3dcompiler)
+    print("Done. Next: victory-linux doctor")
+    return 0
+
+
+def cmd_fix_shaders(a):
+    if is_running():
+        raise Problem("Close the game first.")
+    cache = ROOT / "cache"
+    if not cache.exists():
+        print("There is no shader cache to reset.")
+        return 0
+    old = ROOT / f"cache-old-{time.strftime('%Y%m%d-%H%M%S')}"
+    cache.rename(old)
+    for path in sorted(ROOT.glob("cache-old-*"))[:-1]:
+        shutil.rmtree(path)
+    print(f"Shader cache moved to {old.name}. Next: victory-linux warm")
+    return 0
+
+
+def cmd_set(a):
+    s = load_settings(ROOT)
+    for pair in a.pairs:
+        apply_setting(s, pair)
+    if a.pairs:
+        save_settings(ROOT, s)
+    print("\n".join(f"{k}={x}" for k, x in s.items()))
+    return 0
+
+
+def cmd_doctor(a):
+    s, hw = load_settings(ROOT), get_hardware()
+    failed = []
+
+    def say(ok, text, fix="", needed=True):
+        print(f"[{'ok' if ok else 'FAIL' if needed else 'warn'}] {text}" + (f"  -> {fix}" if fix and not ok else ""))
+        if needed and not ok:
+            failed.append(text)
+
+    print(f"{hw.gpu} ({hw.gen}, {hw.vram_gb} GB) | {hw.cpu}, {hw.threads} threads, {hw.ram_gb} GB RAM")
+    print(f"profile: {get_tier(hw, s).summary}")
+    say(hw.gen != "Unknown", "AMD RX 6000 or newer", "not supported", needed=False)
+    say((ROOT / "victory.exe").exists(), "victory.exe", "extract the release zip again")
+    broken = [p.name for p in ROOT.glob("*\\*")]
+    say(not broken, "release files in their folders", "victory-linux setup moves them")
+    say((ROOT / "fidelityfx/amd_fidelityfx_upscaler_dx12.dll").exists(), "FidelityFX upscaler", "victory-linux setup", needed=False)
+    say(bool(shutil.which("umu-run")), "umu-run", "sudo pacman -S umu-launcher")
+    say(bool(s["GameDir"]) and (Path(s["GameDir"]) / GAME_EXE).exists(), f"game folder: {s['GameDir'] or '(not set)'}",
+        "victory-linux set GameDir=/path")
+    say(ready_file().exists(), f"prefix: {prefix()}", "victory-linux setup")
+    say(is_good_compiler(compiler()), "Microsoft's d3dcompiler_47 (Windows 10) in the prefix", COMPILER_HELP)
+    say("GE-Proton" in proton(), f"proton: {proton()}", "others crash compiling shaders or entering the world; use GE-Proton",
+        needed=False)
+    say(Path("/dev/ntsync").exists(), "ntsync", "slower locks: load the ntsync module", needed=False)
+    maps = int(Path("/proc/sys/vm/max_map_count").read_text())
+    say(maps >= 1048576, f"vm.max_map_count={maps}", "sysctl vm.max_map_count=1048576", needed=False)
+    version = (ROOT / "version.txt").read_text().strip() if (ROOT / "version.txt").exists() else "unknown"
+    say(version == PORTED_FROM, f"release {version} (profiles are those of {PORTED_FROM})",
+        "profiles may be out of date", needed=False)
+    return 1 if failed else 0
+
+
+# ---------- frame times ----------
+def frame_stats(path, min_draws=500):
+    """Frames with few draws (menus, loading) do not count: they run at the cap and hide the world's rate."""
+    ms = []
+    with open(path, newline="") as f:
+        for row in csv.DictReader(f):
+            try:
+                if int(row["draws"]) >= min_draws:
+                    ms.append(float(row["dt_ms"]))
+            except (TypeError, ValueError):
+                continue
+    ms = [x for x in ms if x > 0]
+    if not ms:
+        return None
+    ms.sort()
+
+    def fps_at(share):  # frame time that `share` of the frames stay under
+        return 1000 / ms[min(len(ms) - 1, int(len(ms) * share))]
+
+    return FrameStats(len(ms), 1000 / statistics.median(ms), fps_at(0.90), fps_at(0.99))
+
+
+def cmd_fps(a):
+    files = [Path(x) for x in a.files] or sorted((ROOT / "logs").glob("frames-*.csv"))[-1:]
+    if not files:
+        raise Problem("No frames-*.csv in logs yet: play first.")
+    for path in files:
+        r = frame_stats(path)
+        print(f"{path.name}: " + (f"{r.frames} frames in the world, median {r.median_fps:.1f} fps, p10 {r.p10_fps:.1f}, "
+                                  f"1% {r.low1_fps:.1f}" if r else "no frames in the world"))
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog="victory-linux", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for name, fn, text in (("setup", cmd_setup, "create the Proton prefix (once)"), ("doctor", cmd_doctor, "check this PC"),
+                           ("play", cmd_play, "start the game"), ("warm", cmd_warm, "build the shader cache ahead of time"),
+                           ("fix-shaders", cmd_fix_shaders, "move the shader cache aside so it is rebuilt"),
+                           ("set", cmd_set, "show or change settings (KEY=VALUE ...)"),
+                           ("fps", cmd_fps, "frame rate in the world of the last run")):
+        c = sub.add_parser(name, help=text, description=text)
+        c.set_defaults(fn=fn)
+        if name == "play":
+            c.add_argument("--dry-run", action="store_true", help="print the environment and stop")
+            c.add_argument("--proton-log", action="store_true", help="write ~/steam-*.log (huge, and slows the game)")
+        elif name == "setup":
+            c.add_argument("--d3dcompiler", metavar="DLL", help="Microsoft's 64-bit d3dcompiler_47.dll of Windows 10")
+        elif name == "set":
+            c.add_argument("pairs", nargs="*", metavar="KEY=VALUE")
+        elif name == "fps":
+            c.add_argument("files", nargs="*")
+    a = p.parse_args()
+    try:
+        return a.fn(a)
+    except Problem as e:
+        print(f"victory-linux: {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

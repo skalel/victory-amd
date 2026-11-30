@@ -16,7 +16,7 @@ const MAX_ENCODED_RUN: usize = 512;
 
 const ALLOWED_EXTENSIONS: &[&str] = &[
     "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd",
-    "bat", "sh", "cs", "xaml", "csproj", "sln",
+    "bat", "sh", "cs", "xaml", "csproj", "sln", "py",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",
@@ -27,6 +27,7 @@ const ALLOWED_NAMES: &[&str] = &[
     "LICENSE",
     "LICENSE-MIT",
     "LICENSE-APACHE",
+    "victory-linux",
 ];
 
 /// Paths explicitly exempted, with a reason. Keep this empty if at all possible.
