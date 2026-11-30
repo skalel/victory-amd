@@ -9,19 +9,21 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "victory-linux"
 PS1 = HERE.parent / "VIctory.ps1"
 
 
-def load():
+def load(script=SCRIPT, name="victory_linux"):
     sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader("victory_linux", str(SCRIPT))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("victory_linux", loader))
-    sys.modules["victory_linux"] = module
+    loader = importlib.machinery.SourceFileLoader(name, str(script))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    sys.modules[name] = module
     loader.exec_module(module)
     return module
 
@@ -249,8 +251,8 @@ class Layout(Temp):
         self.assertEqual((self.root / "fidelityfx/up.dll").read_bytes(), b"mine")
 
 
-class Launch(Temp):
-    """The real script, run with a stand-in umu-run that writes down what it was given."""
+class App(Temp):
+    """The real script in a folder of its own, with a stand-in umu-run that writes down what it was given."""
 
     def setUp(self):
         super().setUp()
@@ -296,6 +298,8 @@ class Launch(Temp):
         r = self.run_it("set", f"GameDir={self.game}", *pairs)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+
+class Launch(App):
     def test_play_starts_the_title_through_umu(self):
         self.configure("Precompile=Off")
         r = self.run_it("play")
@@ -501,6 +505,332 @@ class Launch(Temp):
     def test_doctor_warns_when_the_release_is_not_the_one_ported(self):
         (self.app / "version.txt").write_text("v2099.01.01\n")
         self.assertRegex(self.run_it("doctor").stdout, r"\[warn\] release v2099\.01\.01")
+
+
+class Window(App):
+    """What the window does, without its widgets: the settings it holds and the commands it runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure("Precompile=Off")
+        env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}", "WINEPREFIX": str(self.prefix),
+                                           "PROTONPATH": "/proton", "HOME": str(self.root / "home")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.v = load(self.app / "victory-linux", "victory_linux_window")
+
+    def session(self):
+        s = self.v.Session()
+        self.addCleanup(lambda: s.child and (s.child.poll() is not None or s.child.kill(), s.child.wait()))
+        return s
+
+    def wait(self, done, seconds=10):
+        until = time.monotonic() + seconds
+        while not done():
+            self.assertLess(time.monotonic(), until, "took too long")
+            time.sleep(0.02)
+
+    def slow_umu(self):
+        """An umu-run that does not end by itself."""
+        umu = self.bin / "umu-run"
+        umu.write_text(umu.read_text().replace("sys.exit(", "import time; print('working', flush=True); time.sleep(60); sys.exit("))
+
+    def ini(self):
+        return dict(x.split("=", 1) for x in (self.app / "victory.ini").read_text().splitlines())
+
+    def test_every_setting_but_the_executable_is_in_the_window(self):
+        self.assertEqual({k for _, k in self.v.ROWS} | {"GameDir", "GameExe", "Extra"}, set(self.v.DEFAULTS))
+        self.assertLessEqual({k for _, k in self.v.ROWS}, set(self.v.CHOICES))
+        self.assertLessEqual(set(self.v.HELP), {k for _, k in self.v.ROWS})
+
+    def test_picks_what_the_ini_says(self):
+        items = self.v.CHOICES["Console"]
+        self.assertEqual(items[self.v.picked("Console", "Series S")], "Series S")
+
+    def test_picks_the_same_choice_by_another_note(self):
+        items = self.v.CHOICES["Console"]
+        self.assertEqual(items[self.v.picked("Console", "Series X")], "Series X (heavier)")
+        self.assertEqual(self.v.CHOICES["FrameGen"][self.v.picked("FrameGen", "Auto (recommended)")], "Auto (newest for this card)")
+
+    def test_picks_the_default_for_a_value_it_does_not_know(self):
+        self.assertEqual(self.v.picked("Quality", "Ultra"), 0)
+        self.assertEqual(self.v.CHOICES["FrameRate"][self.v.picked("FrameRate", "144")], "Locked 30")
+
+    def test_the_summary_follows_the_settings(self):
+        s = self.session()
+        s.set("Quality", "Low")
+        s.set("Console", "Series X (heavier)")
+        self.assertRegex(s.tier().summary, r"^Low quality, 4K Series X")
+
+    def test_play_saves_then_starts_the_title(self):
+        s = self.session()
+        s.set("Quality", "Low")
+        s.start("play")
+        self.wait(lambda: not s.busy())
+        self.assertEqual(s.code(), 0)
+        self.assertEqual(self.ini()["Quality"], "Low")
+        (args, env, _), = self.seen()
+        self.assertEqual(args[1], "run")
+        self.assertEqual(env["VICTORY_TEXTURE_MAX"], "512")
+
+    def test_saving_leaves_what_was_changed_elsewhere_meanwhile(self):
+        s = self.session()
+        self.configure("Overlay=On")
+        s.set("Quality", "Low")
+        s.save()
+        self.assertEqual((self.ini()["Overlay"], self.ini()["Quality"]), ("On", "Low"))
+
+    def test_nothing_changed_writes_nothing(self):
+        s = self.session()
+        (self.app / "victory.ini").unlink()
+        s.save()
+        self.assertFalse((self.app / "victory.ini").exists())
+
+    def test_play_says_what_is_missing_and_starts_nothing(self):
+        s = self.session()
+        s.set("GameDir", str(self.root / "nowhere"))
+        with self.assertRaisesRegex(self.v.Problem, "GameDir"):
+            s.start("play")
+        self.assertFalse(s.busy())
+        self.assertEqual(self.seen(), [])
+
+    def test_one_command_at_a_time(self):
+        self.slow_umu()
+        s = self.session()
+        s.start("warm")
+        with self.assertRaisesRegex(self.v.Problem, "running"):
+            s.start("doctor")
+        s.stop()
+        self.wait(lambda: not s.busy())
+
+    def test_what_a_command_says_is_shown(self):
+        s = self.session()
+        s.start("doctor")
+        self.wait(lambda: not s.busy())
+        self.assertIn("[ok] umu-run", s.output())
+
+    def test_the_games_own_log_is_not_shown(self):
+        s = self.session()
+        (self.app / "logs").mkdir(exist_ok=True)
+        (self.app / "logs/launcher.log").write_text(
+            "Step 1/2\n2026-11-30T18:50:34.794784Z  INFO victory_gpu: noise\n2026-11-30T18:50:34.794784Z  WARN victory_gpu: noise\n"
+            "2026-11-30T18:50:34.794784Z ERROR victory: broke\nlast")
+        self.assertEqual(s.output(), "Step 1/2\n2026-11-30T18:50:34.794784Z ERROR victory: broke\nlast")
+
+    def test_a_long_output_shows_its_end(self):
+        s = self.session()
+        (self.app / "logs").mkdir(exist_ok=True)
+        (self.app / "logs/launcher.log").write_text("x" * 79 + "\n" + ("line of text\n" * 100000) + "the end\n")
+        shown = s.output()
+        self.assertLess(len(shown), 100000)
+        self.assertTrue(shown.endswith("the end\n"))
+        self.assertTrue(shown.startswith("line of text\n"))
+
+    def test_stop_ends_the_preparation_and_the_game_does_not_start_after_it(self):
+        self.configure("Precompile=On")
+        self.slow_umu()
+        s = self.session()
+        s.start("play")
+        self.wait(lambda: self.seen())
+        s.stop()
+        self.wait(lambda: not s.busy())
+        time.sleep(0.3)
+        self.assertEqual([c[0][1] for c in self.seen()], ["shaders"])
+
+    def test_stop_ends_this_game_and_no_other_process(self):
+        def stand_in(app):
+            return subprocess.Popen([f"Z:{app}/victory.exe".replace("/", "\\"), "30"], executable=shutil.which("sleep"))
+        ours, other = stand_in(self.app), stand_in(self.root / "another app")
+        try:
+            s = self.session()
+            self.assertTrue(s.busy())
+            s.stop()
+            self.assertEqual(ours.wait(5), -9)
+            self.assertIsNone(other.poll())
+        finally:
+            for p in (ours, other):
+                p.kill()
+                p.wait()
+
+    def test_stop_goes_on_until_a_game_that_was_just_starting_is_gone(self):
+        s = self.session()
+        s.stop()
+        late = subprocess.Popen([f"Z:{self.app}/victory.exe".replace("/", "\\"), "30"], executable=shutil.which("sleep"))
+        try:
+            self.wait(lambda: s.busy() and late.poll() is not None, 5)
+        finally:
+            late.kill()
+            late.wait()
+
+    def test_the_game_outlives_the_window(self):
+        self.slow_umu()
+        code = (f"import importlib.machinery as m, importlib.util as u\n"
+                f"l = m.SourceFileLoader('w', {str(self.app / 'victory-linux')!r})\n"
+                f"w = u.module_from_spec(u.spec_from_loader('w', l)); l.exec_module(w)\n"
+                f"s = w.Session(); s.start('play'); print(s.child.pid)")
+        pid = int(subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True).stdout)
+        try:
+            self.wait(lambda: self.seen())
+            os.kill(pid, 0)
+            self.assertNotEqual(os.getpgid(pid), os.getpgid(0))
+        finally:
+            os.killpg(pid, 9)
+
+    def test_without_gtk_the_window_says_what_to_install(self):
+        empty = self.root / "no gtk"
+        (empty / "gi").mkdir(parents=True)
+        (empty / "gi/__init__.py").write_text("raise ImportError('not here')\n")
+        r = self.run_it("config", PYTHONPATH=str(empty))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("python-gobject", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+
+def gtk():
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        return shutil.which("gtk4-broadwayd")
+    except (ImportError, ValueError):
+        return None
+
+
+@unittest.skipUnless(gtk(), "needs GTK 4 for Python and gtk4-broadwayd")
+class Widgets(App):
+    """The window itself, on a display nobody sees."""
+
+    def drive(self, script, *shots):
+        """Runs `script` in a process that has the window open. It gets `w` (the window), `v` and `run(seconds)`."""
+        port = 8100 + os.getpid() % 800
+        server = subprocess.Popen(["gtk4-broadwayd", "--address=127.0.0.1", f"--port={port}", f":{port}"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  env={**os.environ, "XDG_RUNTIME_DIR": self.runtime()})
+        try:
+            until = time.monotonic() + 5
+            while not (Path(self.runtime()) / f"broadway{port + 1}.socket").exists():
+                self.assertLess(time.monotonic(), until, "broadwayd did not come up")
+                time.sleep(0.05)
+            code = DRIVER + script
+            env = {k: x for k, x in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY")}
+            env.update({"GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": f":{port}", "XDG_RUNTIME_DIR": self.runtime(),
+                        "PATH": f"{self.bin}:{os.environ['PATH']}", "WINEPREFIX": str(self.prefix), "PROTONPATH": "/proton",
+                        "HOME": str(self.root / "home"), "APP": str(self.app / "victory-linux")})
+            r = subprocess.run([sys.executable, "-B", "-c", code, *map(str, shots)], env=env, capture_output=True, text=True,
+                               timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertNotRegex(r.stderr, "CRITICAL|Gtk-WARNING|[A-Za-z]Warning")
+            return r
+        finally:
+            server.kill()
+            server.wait()
+
+    def runtime(self):
+        path = self.root / "runtime"
+        path.mkdir(mode=0o700, exist_ok=True)
+        return str(path)
+
+    def test_without_a_display_it_says_so(self):
+        r = self.run_it(GDK_BACKEND="broadway", BROADWAY_DISPLAY=":99", XDG_RUNTIME_DIR=self.runtime())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("no display", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_shows_the_settings_and_changes_them(self):
+        self.configure("Precompile=Off", "Quality=Low", "Extra=VICTORY_SKIP_INTRO=1")
+        self.drive("""
+assert w.boxes["Quality"].get_selected() == v.CHOICES["Quality"].index("Low")
+assert w.folder.get_text() and w.extra.get_text() == "VICTORY_SKIP_INTRO=1"
+assert "Low quality" in w.summary.get_text()
+assert not w.boxes["UpscaleQuality"].get_sensitive()
+assert not w.boxes["Ultrawide"].get_sensitive()
+w.boxes["Quality"].set_selected(v.CHOICES["Quality"].index("High"))
+w.boxes["Console"].set_selected(2)
+run(.1)
+assert "High quality, 4K Series X" in w.summary.get_text(), w.summary.get_text()
+assert w.boxes["UpscaleQuality"].get_sensitive()
+w.extra.set_text("VICTORY_RELAY=0")
+w.close(); run(.1)
+""")
+        ini = (self.app / "victory.ini").read_text()
+        self.assertIn("Quality=High\n", ini)
+        self.assertIn("Console=Series X (heavier)\n", ini)
+        self.assertIn("Extra=VICTORY_RELAY=0\n", ini)
+
+    def test_play_starts_the_title_and_comes_back(self):
+        self.configure("Precompile=Off")
+        self.drive("""
+assert w.play.get_label() == "PLAY"
+w.play.emit("clicked")
+assert w.pages.get_visible_child_name() == "output"
+for _ in range(100):
+    run(.1)
+    if not w.session.busy(): break
+run(1)
+assert w.play.get_label() == "PLAY", w.play.get_label()
+assert w.pages.get_visible_child_name() == "settings"
+""")
+        self.assertEqual([c[0][1] for c in self.seen()], ["run"])
+
+    def test_play_becomes_stop_while_something_runs(self):
+        self.configure("Precompile=Off")
+        umu = self.bin / "umu-run"
+        umu.write_text(umu.read_text().replace("sys.exit(", "import time; time.sleep(60); sys.exit("))
+        self.drive("""
+w.play.emit("clicked"); run(.8)
+assert w.play.get_label() == "STOP", w.play.get_label()
+assert not any(b.get_sensitive() for b in w.tools)
+w.session.stop()
+for _ in range(100):
+    run(.1)
+    if w.play.get_label() == "PLAY": break
+assert w.play.get_label() == "PLAY"
+assert all(b.get_sensitive() for b in w.tools)
+""")
+
+    def test_what_was_changed_elsewhere_is_shown_and_not_put_back(self):
+        self.configure("Precompile=Off", "Overlay=Off")
+        self.drive("""
+other = v.load_settings(v.ROOT); other["Overlay"] = "On"; v.save_settings(v.ROOT, other)
+w.boxes["Quality"].set_selected(v.CHOICES["Quality"].index("High"))
+w.start("doctor")
+for _ in range(100):
+    run(.1)
+    if not w.was_busy: break
+assert w.boxes["Overlay"].get_selected() == v.CHOICES["Overlay"].index("On")
+assert w.boxes["Quality"].get_selected() == v.CHOICES["Quality"].index("High")
+w.close(); run(.1)
+""")
+        ini = (self.app / "victory.ini").read_text()
+        self.assertIn("Overlay=On\n", ini)
+        self.assertIn("Quality=High\n", ini)
+
+    def test_play_says_what_is_missing(self):
+        self.drive("""
+said = []
+w.say = lambda text, detail="": said.append(text + detail)
+w.play.emit("clicked"); run(.2)
+assert said and "GameDir" in said[0], said
+assert w.play.get_label() == "PLAY"
+""")
+        self.assertEqual(self.seen(), [])
+
+
+DRIVER = """
+import importlib.machinery, importlib.util, os, sys, time
+loader = importlib.machinery.SourceFileLoader("victory_linux_gui", os.environ["APP"])
+v = importlib.util.module_from_spec(importlib.util.spec_from_loader("victory_linux_gui", loader))
+loader.exec_module(v)
+w = v.window()
+from gi.repository import GLib
+def run(seconds):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        while GLib.MainContext.default().iteration(False): pass
+        time.sleep(.01)
+w.present()
+run(.3)
+"""
 
 
 class Frames(Temp):

@@ -2,13 +2,13 @@
 
 **English** | [Русский](LINUX_GUIDE.ru.md) | [Português (Brasil)](LINUX_GUIDE.pt-BR.md)
 
-`victory-linux` starts VIctory AMD on Linux through Proton. It is one Python file with no dependencies, and does on
-Linux what `VIctory.ps1` does on Windows: it looks at the PC, picks the settings, builds the shader cache and starts
-the game.
+`victory-linux` starts VIctory AMD on Linux through Proton. It is one Python file, and does on Linux what
+`VIctory.ps1` does on Windows: it looks at the PC, picks the settings, builds the shader cache and starts the game, from a
+window or from the terminal.
 
 **State: it runs in the 3D world with a picture, at about 15 fps on the test PC.** Random freezes and a black 3D world are
-worked around by the launcher. Three runs of five minutes went through that way; longer sessions have not been tested. It
-has been tested on [one PC](#the-pc-it-was-tested-on): see the [results](#results) and the
+worked around by the launcher. A session of 44 minutes went through that way, but with
+[missing and flickering textures](#textures-and-lights). It has been tested on [one PC](#the-pc-it-was-tested-on): see the [results](#results) and the
 [known problems](#known-problems) before you try it.
 
 This repository and its releases contain no game content. You supply the files yourself.
@@ -19,7 +19,8 @@ This repository and its releases contain no game content. You supply the files y
 - `umu-launcher`. On CachyOS and Arch: `sudo pacman -S umu-launcher`.
 - **GE-Proton**, in Steam's `compatibilitytools.d`. With none there, umu downloads one. In the tester's experience
   other Protons crash, either while compiling shaders or when the 3D world opens.
-- Python 3.9 or newer (tested with 3.14), and `lspci` (`pciutils`).
+- Python 3.9 or newer (tested with 3.14), and `lspci` (`pciutils`). For the window, GTK 4.10 or newer and PyGObject: on
+  CachyOS and Arch, `sudo pacman -S gtk4 python-gobject`. The commands need neither.
 - A game folder with one `.exe` in it. With several, say which: `./victory-linux set GameExe=your_executable.exe`.
 - Microsoft's 64-bit `d3dcompiler_47.dll` **of Windows 10**. Many Steam games ship it, and `setup` looks for it there.
   The one winetricks installs is of Windows 8.1 and has no `cs_5_1`: with it, some of the game's passes do not compile.
@@ -38,13 +39,24 @@ chmod +x victory-linux
 ./victory-linux play
 ```
 
+All but the first can be done in the window too: `./victory-linux`.
+
 When `setup` finds no usable compiler, give it one:
 `./victory-linux setup --d3dcompiler /path/to/d3dcompiler_47.dll`.
+
+## The window
+
+`./victory-linux`, or `./victory-linux config`, opens it. It has the options of the Windows launcher and writes the same
+`victory.ini`. PLAY starts the game and turns into STOP, which ends the game at once, a frozen one too. The game goes on when
+the window is closed. Output shows what the last command said (kept in `logs/launcher.log`).
+
+It is drawn on the CPU, so that it takes no video memory from the game. `GSK_RENDERER` chooses another renderer.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
+| none, `config` | Opens the window |
 | `setup` | Makes the Proton prefix, installs vcrun2022 and the HLSL compiler, and moves files that the unzip tool left with `\` in their names |
 | `doctor` | Checks the PC, the files, the prefix and the Proton |
 | `play` | Builds what is missing of the shader cache and starts the game. `--dry-run` prints the settings and stops |
@@ -73,7 +85,7 @@ compares the two. On top of them, on Linux:
 
 Anything in `Extra` of `victory.ini` wins over these, for example `./victory-linux set "Extra=VICTORY_SKIP_INTRO=1"`.
 
-Not there yet: a window, Import Save, Updates, and the resolution and ultrawide mod. Without the mod, `Resolution` sets only
+Not there yet: Import Save, Updates, and the resolution and ultrawide mod. Without the mod, `Resolution` sets only
 the size the window is told; the game renders at its profile's own (Series S 1080p, Series X 4K).
 
 ## The PC it was tested on
@@ -114,18 +126,22 @@ of the window that is not black, every 20 s in the world.
 | **12** | same | 43-100%, one 0% (b) | 3398 | 14.4 fps | 9.4 | 12.0% | no freeze in 300 s |
 | **13** | same, FSR 3 | 56-100%, one 0% (b) | 3261 | 14.3 fps | 8.2 | 15.3% | no freeze in 300 s |
 | 14 | as 11, without `GUARD_ASK=1` | not measured | 19 | | | | froze after 28 s |
+| **15** | the launcher's, `PORT_ALL=0` and more texture memory (c), played | not measured | 28925 | 13.8 fps | 9.1 | 15.8% | closed by the player after 44 min |
 
 (a) Run 10 has the same profile as 7 and shows a black world, so take these frame rates as those of black frames. An earlier
 version of this guide gave run 7 to 9's 20 fps as the result; the world had not been looked at.
 (b) At a loading screen: 0 to 9 draws a frame there, and the world after it.
+
+(c) `VICTORY_TEXTURE_MAX=512`, `VICTORY_TEXTURE_ROOM_PERCENT=91`, `VICTORY_TEXTURE_KEEP_PERCENT=84`,
+`VICTORY_CARD_ROOM_FOR_TARGETS_MB=1280`.
 
 (`PORT_...` and `GUARD_ASK` stand for the switches of those names with the `VICTORY` prefix.) Times are from the start of
 the log, loading included. In runs 5 to 14 the script pressed Enter at the start screen and nothing else. In runs 3 and 4 it
 pressed nothing; whether somebody at the PC did was not recorded.
 
 Runs 11 to 13 went through different scenes in their five minutes, so they do not compare FSR 4 with FSR 3. There is no
-measurement of this PC under Windows. "Lit" says that there is a picture, not that it is right: meshes and textures have not
-been checked one by one.
+measurement of this PC under Windows. "Lit" says that there is a picture, not that it is right: see
+[textures and lights](#textures-and-lights).
 
 ## Known problems
 
@@ -150,7 +166,8 @@ right through vkd3d-proton and RADV is not known. FSR 3 and FSR 4 make no differ
 
 **7 of 7 runs in the 3D world without `VICTORY_GUARD_ASK=1` froze** (runs 1 to 6 and 14), at a different moment each time. The
 picture stops for good while the ambient sound goes on playing. The log ends in mid-run with no error, the process stays
-alive, and it has to be killed. With the switch, which the launcher sets, 6 of 6 runs of 300 s in the world did not.
+alive, and it has to be killed. With the switch, which the launcher sets, 6 of 6 runs of 300 s in the world did not, nor did
+a session of 44 minutes (run 15).
 
 What was seen in frozen runs:
 
@@ -170,6 +187,21 @@ thread held the lock was not seen: that last step is from the code.
 
 `VICTORY_GUARD_ASK=1` makes the runtime ask every time. What that costs in frame rate has not been measured. A fix in the
 runtime would be to ask `is_view` when the first block is only absent.
+
+### Textures and lights
+
+Seen by the player: with `PORT_ALL=1`, faces of which only the eyes and the mouth are drawn; in run 15 (`PORT_ALL=0`), after a
+while, textures that come and go and pop in late, and lights that change color like strobes. Whether faces were missing in
+run 15 too was not recorded. **The cause is not known.**
+
+The faces do not come from video memory refused to textures (a short run with no refusal at all had none), nor from the
+translated shaders that could be compared (25,709 translated again are the same byte for byte; 1,629 that later runs added
+were not compared).
+
+In run 15, video memory was full for most of the time (10.7 to 10.9 of 11.5 GB). Texture refusals came in bursts in minutes
+2 to 14 and 42 to 44, and there were none in the 28 minutes between. Slots that went on showing their old texture while the new
+one was not ready (`VICTORY_KEEP_SHOWN=2`) grew from about 60,000 every two minutes (minutes 14 to 22) to about 140,000 (minutes 36 to 44).
+Whether that is what is seen has not been tested.
 
 ### Others
 

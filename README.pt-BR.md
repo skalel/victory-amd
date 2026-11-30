@@ -30,7 +30,7 @@ O launcher detecta a geração da GPU, a VRAM, a RAM e os threads da CPU e escol
 
 ## Linux (experimental)
 
-O `victory-linux` (em [`release/`](release)) inicia o jogo pelo GE-Proton com os perfis do launcher do Windows. No único PC testado (CachyOS, RX 6750 XT), ele roda no mundo 3D a cerca de 15 fps. O launcher contorna os travamentos aleatórios e o mundo 3D preto: três execuções de cinco minutos passaram, e sessões mais longas não foram testadas. Instalação, PC de teste, resultados e problemas conhecidos estão em [LINUX_GUIDE.pt-BR.md](LINUX_GUIDE.pt-BR.md).
+O `victory-linux` (em [`release/`](release)) inicia o jogo pelo GE-Proton com os perfis do launcher do Windows, por uma janela ou pelo terminal. No único PC testado (CachyOS, RX 6750 XT), ele roda no mundo 3D a cerca de 15 fps. O launcher contorna os travamentos aleatórios e o mundo 3D preto: uma sessão de 44 minutos passou. Rostos, texturas e luzes ainda aparecem errados às vezes. Instalação, PC de teste, resultados e problemas conhecidos estão em [LINUX_GUIDE.pt-BR.md](LINUX_GUIDE.pt-BR.md).
 
 ## Opções do launcher
 

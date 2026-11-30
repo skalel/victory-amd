@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VIctory launcher for Linux: detects the PC, picks the settings VIctory.ps1 would, runs the game in Proton (umu).
 
-Settings live in victory.ini beside this file, the same file VIctory.ps1 uses.
+Without a command it opens its window (GTK 4). Settings live in victory.ini beside this file, the same file VIctory.ps1 uses.
 Environment: WINEPREFIX and PROTONPATH choose the prefix and the Proton; VKD3D_CONFIG, MANGOHUD and the like pass through.
 """
 import argparse
@@ -9,6 +9,7 @@ import csv
 import os
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -317,15 +318,16 @@ def proton():
     return str(max(found, key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])) if found else "GE-Proton"
 
 
-def is_running():
-    """Whether this copy of victory.exe runs. By its first argument: the process goes by the name of a thread ("main")."""
+def running():
+    """The processes of this copy of victory.exe. By the first argument: a process goes by the name of a thread ("main")."""
+    found = []
     for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
         try:
             if cmdline.read_bytes().split(b"\0")[0] == VICTORY.encode():
-                return True
+                found.append(int(cmdline.parent.name))
         except OSError:
             pass
-    return False
+    return found
 
 
 def compiler():
@@ -423,7 +425,7 @@ def check_ready(s):
         raise Problem("The Proton prefix is not set up yet: victory-linux setup")
     if not is_good_compiler(compiler()):
         raise Problem(COMPILER_HELP)
-    if is_running():
+    if running():
         raise Problem("The game is already running (it may still be starting). Close it first.")
     for name in fix_layout(ROOT):
         print(f"moved into place: {name}")
@@ -492,7 +494,7 @@ def cmd_setup(a):
 
 
 def cmd_fix_shaders(a):
-    if is_running():
+    if running():
         raise Problem("Close the game first.")
     cache = ROOT / "cache"
     if not cache.exists():
@@ -580,10 +582,395 @@ def cmd_fps(a):
     return 0
 
 
+# ---------- window ----------
+ROWS = (
+    ("Quality", "Quality"), ("Resolution", "Resolution"), ("Console profile", "Console"), ("Frame rate", "FrameRate"),
+    ("Upscaler", "Upscaler"), ("Upscale quality", "UpscaleQuality"), ("Frame generation", "FrameGen"),
+    ("Ray tracing", "RayTracing"), ("Window", "Window"), ("Ultrawide", "Ultrawide"), ("F3 overlay at start", "Overlay"),
+    ("Mouse and keyboard", "Mouse"), ("Performance mode", "Performance"), ("Compile shaders first", "Precompile"),
+)
+HELP = {
+    "Console": "Series S (Auto picks it): recommended. Steadier fps, less memory, vehicle damage and physics look right.\n"
+               "Series X: fuller detail, but heavier, and damaged cars can show stretched panels.",
+    "Resolution": "The size the window is told. The game renders at its profile's own: Series S 1080p, Series X 4K.\n"
+                  "(Another one takes the resolution mod of the Windows launcher, which is not set up on Linux.)",
+    "Upscaler": "FSR 4 / FSR 3: the PC upscaler (sharper, needed for frame generation). Auto picks FSR 4 on RX 6000 and newer; "
+                "on RX 6000 and 7000 it is slower than FSR 3.\nOff: the game's own upscaler. It can ghost.",
+    "UpscaleQuality": "Series X only (its PC FSR to 4K). On Series S the game itself renders 720p for 1080p.",
+    "FrameGen": "Needs the Upscaler on. Doubles the frames you see, not the game speed.\n"
+                "Below about 25 real fps it smears moving objects.",
+    "Performance": "Uses less video memory and RAM: textures at most 512 px, smaller spare buffers.\n"
+                   "On Series X it also turns off FSR and frame generation.",
+    "Ultrawide": "Not on Linux yet: the resolution and ultrawide mod of the Windows launcher is not set up here.",
+    "Precompile": "Before every start, compiles the shaders earlier sessions met, so play does not stutter.\n"
+                  "Quick when nothing changed; several minutes after an update or a driver update.",
+}
+
+
+def picked(key, value):
+    """Which of the choices the window shows for a value; one of another release may differ in the note behind it."""
+    def plain(x):
+        return re.sub(r" \(.*$", "", x)
+
+    same = [c for c in CHOICES[key] if c == value] or [c for c in CHOICES[key] if plain(c) == plain(value)]
+    return CHOICES[key].index(same[0]) if same else 0
+
+
+class Session:
+    """What the window holds and does. Commands run in processes of their own, with their output in a file, so that the
+    game goes on when the window is closed."""
+
+    def __init__(self):
+        self.s, self.hw = load_settings(ROOT), get_hardware()
+        self.saved = dict(self.s)
+        self.child = None
+        self.stopping = 0.0  # until when victory.exe is ended wherever it comes up
+        self.log = ROOT / "logs/launcher.log"
+
+    def set(self, key, value):
+        apply_setting(self.s, f"{key}={value}")
+
+    def tier(self):
+        return get_tier(self.hw, self.s)
+
+    def save(self):
+        """Writes what was changed here, and leaves what was changed elsewhere meanwhile."""
+        changed = {k: x for k, x in self.s.items() if x != self.saved.get(k)}
+        if changed:
+            self.s = {**load_settings(ROOT), **changed}
+            save_settings(ROOT, self.s)
+            self.saved = dict(self.s)
+
+    def start(self, command):
+        self.save()
+        if self.busy():
+            raise Problem("Something is running already (the game may still be starting). Stop it first.")
+        if command in ("play", "warm"):
+            check_ready(self.s)
+        self.log.parent.mkdir(exist_ok=True)
+        with open(self.log, "wb") as out:
+            self.child = subprocess.Popen([sys.executable, str(ROOT / "victory-linux"), command], stdin=subprocess.DEVNULL,
+                                          stdout=out, stderr=subprocess.STDOUT, start_new_session=True, cwd=ROOT,
+                                          env={**os.environ, "PYTHONUNBUFFERED": "1"})
+
+    def code(self):
+        """The exit code of the last command; None while it runs, and before the first one."""
+        return self.child.poll() if self.child else None
+
+    def busy(self):
+        if self.stopping:
+            for pid in running():
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            if time.monotonic() > self.stopping:
+                self.stopping = 0.0
+        return bool(self.stopping or (self.child and self.child.poll() is None) or running())
+
+    def stop(self):
+        """Ends the command that runs, then the game. Not with a plain signal: a frozen game does not answer one. And for
+        a moment longer: one that was just being started is not there to be seen yet."""
+        if self.child and self.child.poll() is None:
+            os.killpg(self.child.pid, signal.SIGTERM)
+        self.stopping = time.monotonic() + 3
+        self.busy()
+
+    def output(self, most=48 * 1024):
+        """The end of what the last command wrote, without the log of the game (which is in run-*.log)."""
+        try:
+            with open(self.log, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                f.seek(max(0, size - most))
+                text = f.read().decode(errors="replace")
+        except OSError:
+            return ""
+        if size > most:
+            text = text.partition("\n")[2]
+        noise = re.compile(r"\d{4}-\d\d-\d\dT\S+ +(TRACE|DEBUG|INFO|WARN) ")
+        return "".join(x for x in text.splitlines(keepends=True) if not noise.match(x))
+
+
+CSS = """
+window { background: #141416; color: #e6e6e8; }
+.brand { color: #ed1c24; font-size: 26pt; font-weight: 600; }
+.muted { color: #96969c; }
+.play { background: #ed1c24; color: white; font-size: 14pt; font-weight: 600; border-radius: 0; min-height: 44px; }
+.play:hover { background: #ff3b43; }
+.play:disabled { background: #5a2024; color: #b0b0b4; }
+.tool { background: #26262a; color: #e6e6e8; border: 1px solid #46161a; border-radius: 0; font-size: 9pt; min-height: 28px; padding: 0 8px; }
+.tool:hover { background: #34343a; }
+.tool:disabled { color: #6a6a70; }
+dropdown > button, entry { background: #26262a; color: #e6e6e8; border: 1px solid #46464c; border-radius: 0; min-height: 26px;
+                           padding-top: 0; padding-bottom: 0; box-shadow: none; }
+dropdown:disabled > button, entry:disabled { color: #6a6a70; }
+textview, textview text { background: #0c0c0e; color: #c8c8cc; font-family: monospace; font-size: 9pt; }
+"""
+
+
+def window():
+    # Drawn on the CPU: a window drawn on the card would take some of the video memory the game is short of.
+    os.environ.setdefault("GSK_RENDERER", "cairo")
+    try:
+        import gi
+        gi.require_version("Gdk", "4.0")
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk
+        ok = (Gtk.get_major_version(), Gtk.get_minor_version()) >= (4, 10)
+    except (ImportError, ValueError):
+        ok = False
+    if not ok:
+        raise Problem("The window needs GTK 4.10 or newer for Python. On CachyOS: sudo pacman -S gtk4 python-gobject. "
+                      "Everything in it is also a command: victory-linux --help")
+    if not Gdk.Display.get_default():
+        raise Problem("There is no display to open a window on. Everything in it is also a command: victory-linux --help")
+
+    def named(widget, *classes):
+        for name in classes:
+            widget.add_css_class(name)
+        return widget
+
+    class Window(Gtk.Window):
+        def __init__(self):
+            version = (ROOT / "version.txt").read_text().strip() if (ROOT / "version.txt").exists() else ""
+            super().__init__(title=f"VIctory {version}".strip(), resizable=False)
+            self.session = Session()
+            self.boxes, self.tools, self.shown = {}, [], None
+            self.was_busy, self.game, self.filling = False, False, True
+            css = Gtk.CssProvider()
+            css.load_from_data(CSS.encode())
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            theme = Gtk.Settings.get_default()
+            if theme.find_property("gtk-interface-color-scheme"):  # GTK 4.20 and newer
+                theme.set_property("gtk-interface-color-scheme", Gtk.InterfaceColorScheme.DARK)
+            else:
+                theme.set_property("gtk-application-prefer-dark-theme", True)
+
+            hw = self.session.hw
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=12, margin_bottom=16, margin_start=22,
+                           margin_end=22)
+            head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            head.append(named(Gtk.Label(label="VIctory", xalign=0), "brand"))
+            for line in (f"{hw.gpu} ({hw.gen}, {hw.vram_gb} GB)", f"{hw.cpu}, {hw.ram_gb} GB RAM"):
+                head.append(named(Gtk.Label(label=line, xalign=0), "muted"))
+            page.append(head)
+            self.pages = Gtk.Stack(vexpand=True)
+            self.pages.add_named(self.settings(), "settings")
+            self.pages.add_named(self.told(), "output")
+            page.append(self.pages)
+            self.summary = named(Gtk.Label(xalign=0, wrap=True, max_width_chars=1, hexpand=True), "muted")
+            page.append(self.summary)
+            self.play = named(Gtk.Button(label="PLAY"), "play")
+            self.play.connect("clicked", lambda _: self.stop() if self.was_busy else self.start("play"))
+            page.append(self.play)
+            page.append(self.buttons())
+
+            self.set_child(page)
+            self.connect("close-request", self.closed)
+            self.fill()
+            self.look()
+            GLib.timeout_add(500, self.look)
+
+        def settings(self):
+            grid = Gtk.Grid(row_spacing=8, column_spacing=12)
+            for y, (text, key) in enumerate(ROWS):
+                label = Gtk.Label(label=text + (" (?)" if key in HELP else ""), xalign=0, width_request=150)
+                box = Gtk.DropDown.new_from_strings(CHOICES[key])
+                box.set_hexpand(True)
+                for widget in (label, box):
+                    widget.set_tooltip_text(HELP.get(key))
+                box.connect("notify::selected", lambda *_: self.show_tier())
+                grid.attach(label, 0, y, 1, 1)
+                grid.attach(box, 1, y, 2, 1)
+                self.boxes[key] = box
+            self.boxes["Ultrawide"].set_sensitive(False)
+            self.folder = Gtk.Entry(hexpand=True, width_request=230)
+            pick = named(Gtk.Button(label="...", width_request=65), "tool")
+            pick.connect("clicked", self.pick_folder)
+            self.extra = Gtk.Entry(hexpand=True)
+            self.extra.set_tooltip_text("VICTORY_...=value or MIMALLOC_...=value, separated by ;  They win over everything else.")
+            y = len(ROWS)
+            grid.attach(Gtk.Label(label="Game folder", xalign=0), 0, y, 1, 1)
+            grid.attach(self.folder, 1, y, 1, 1)
+            grid.attach(pick, 2, y, 1, 1)
+            grid.attach(Gtk.Label(label="Advanced switches", xalign=0), 0, y + 1, 1, 1)
+            grid.attach(self.extra, 1, y + 1, 2, 1)
+            # On a screen too low for them all, the settings scroll and PLAY stays in sight.
+            heights = [m.get_geometry().height for m in Gdk.Display.get_default().get_monitors()]
+            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                        propagate_natural_width=True, max_content_height=max(200, min(heights or [1080]) - 400))
+            scroll.set_child(grid)
+            return scroll
+
+        def told(self):
+            self.text = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=8,
+                                     right_margin=8, top_margin=8, bottom_margin=8)
+            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+            scroll.set_child(self.text)
+            return scroll
+
+        def buttons(self):
+            row = Gtk.Box(spacing=4)
+
+            def add(text, tip, act, tool=True):
+                button = named(Gtk.Button(label=text, hexpand=True), "tool")
+                button.set_tooltip_text(tip)
+                button.connect("clicked", lambda _: act())
+                row.append(button)
+                if tool:
+                    self.tools.append(button)
+                return button
+
+            add("Warm Shaders", "Builds the shader cache ahead of time", lambda: self.start("warm"))
+            add("Fix Shaders", "Moves the shader cache aside so it is rebuilt", self.fix_shaders)
+            add("Set up", "Makes the Proton prefix (once)", lambda: self.start("setup"))
+            add("Check PC", "Says what is missing, and how to fix it", lambda: self.start("doctor"))
+            add("FPS", "Frame rate in the 3D world of the last run", lambda: self.start("fps"))
+            add("Logs", "Opens the logs folder", self.open_logs, tool=False)
+            self.turn = add("Output", "What the last command said", lambda: self.show_page(
+                "settings" if self.pages.get_visible_child_name() == "output" else "output"), tool=False)
+            return row
+
+        def say(self, text, detail=""):
+            Gtk.AlertDialog(message=text, detail=detail, modal=True).show(self)
+
+        def ask(self, text, detail, yes, act):
+            dialog = Gtk.AlertDialog(message=text, detail=detail, modal=True, buttons=["Cancel", yes], cancel_button=0,
+                                     default_button=0)
+
+            def answered(_, result):
+                try:
+                    if dialog.choose_finish(result) == 1:
+                        act()
+                except GLib.Error:  # closed without an answer
+                    pass
+
+            dialog.choose(self, None, answered)
+
+        def fill(self):
+            self.filling = True
+            for key, box in self.boxes.items():
+                box.set_selected(picked(key, self.session.s[key]))
+            self.folder.set_text(self.session.s["GameDir"])
+            self.extra.set_text(self.session.s["Extra"])
+            self.filling = False
+            self.show_tier()
+
+        def read(self):
+            for key, box in self.boxes.items():
+                value = CHOICES[key][box.get_selected()]
+                if picked(key, self.session.s[key]) != box.get_selected():
+                    self.session.set(key, value)
+            self.session.set("GameDir", self.folder.get_text().strip())
+            self.session.set("Extra", self.extra.get_text().strip())
+
+        def show_tier(self):
+            if self.filling:
+                return
+            try:
+                self.read()
+            except Problem as e:
+                self.summary.set_label(str(e))
+                return
+            tier = self.session.tier()
+            self.summary.set_label(f"This PC: {tier.summary}")
+            # The PC FSR to 4K is of Series X: on Series S the game picks 720p for 1080p itself.
+            self.boxes["UpscaleQuality"].set_sensitive(tier.console == "series-x")
+
+        def start(self, command):
+            try:
+                self.read()
+                self.session.start(command)
+            except Problem as e:
+                self.say(str(e))
+                return
+            finally:
+                self.fill()  # saving took up what was changed elsewhere
+            self.game = command == "play"
+            self.shown = None
+            self.show_page("output")
+            self.look(once=True)
+
+        def stop(self):
+            self.ask("Stop it?", "The game ends at once. What it has not saved is lost.", "Stop", self.session.stop)
+
+        def fix_shaders(self):
+            self.ask("Move the shader cache aside?", "Every shader is built again (Warm Shaders, long). The newest cache that "
+                     "was moved aside is kept, older ones are deleted.", "Move it", lambda: self.start("fix-shaders"))
+
+        def pick_folder(self, _):
+            dialog = Gtk.FileDialog(title="Game folder", modal=True)
+            now = self.folder.get_text().strip()
+            if now and Path(now).is_dir():
+                dialog.set_initial_folder(Gio.File.new_for_path(now))
+
+            def chosen(_, result):
+                try:
+                    self.folder.set_text(dialog.select_folder_finish(result).get_path())
+                except GLib.Error:  # cancelled
+                    pass
+
+            dialog.select_folder(self, None, chosen)
+
+        def open_logs(self):
+            (ROOT / "logs").mkdir(exist_ok=True)
+            Gtk.FileLauncher(file=Gio.File.new_for_path(str(ROOT / "logs"))).launch(self, None, None)
+
+        def show_page(self, name):
+            self.pages.set_visible_child_name(name)
+            self.turn.set_label("Settings" if name == "output" else "Output")
+
+        def look(self, once=False):
+            """Twice a second: what runs, and what it says."""
+            busy = self.session.busy()
+            if busy != self.was_busy or once:
+                ended, self.was_busy = self.was_busy and not busy, busy
+                self.play.set_label("STOP" if busy else "PLAY")
+                for button in self.tools:
+                    button.set_sensitive(not busy)
+                if ended and self.game and self.session.code() == 0:
+                    self.show_page("settings")
+            self.play.set_sensitive(not self.session.stopping)
+            if self.pages.get_visible_child_name() == "output":
+                text = self.session.output()
+                code = self.session.code()
+                if not busy and code:
+                    text += "\n(stopped)" if code < 0 else f"\n(ended with code {code})"
+                if text != self.shown:
+                    self.shown = text
+                    buffer = self.text.get_buffer()
+                    buffer.set_text(text)
+                    self.text.scroll_to_mark(buffer.create_mark(None, buffer.get_end_iter(), False), 0, False, 0, 1)
+            return not once
+
+        def closed(self, *_):
+            try:
+                self.read()
+                self.session.save()
+            except (Problem, OSError):
+                pass
+            return False
+
+    return Window()
+
+
+def cmd_window(a):
+    w = window()
+    from gi.repository import GLib
+    loop = GLib.MainLoop()
+    w.connect("close-request", lambda *_: loop.quit())
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, loop.quit)
+    w.present()
+    loop.run()
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(prog="victory-linux", description=__doc__.splitlines()[0])
-    sub = p.add_subparsers(dest="cmd", required=True)
-    for name, fn, text in (("setup", cmd_setup, "create the Proton prefix (once)"), ("doctor", cmd_doctor, "check this PC"),
+    p.set_defaults(fn=cmd_window)
+    sub = p.add_subparsers(dest="cmd")
+    for name, fn, text in (("config", cmd_window, "open the window (the same as no command)"),
+                           ("setup", cmd_setup, "create the Proton prefix (once)"), ("doctor", cmd_doctor, "check this PC"),
                            ("play", cmd_play, "start the game"), ("warm", cmd_warm, "build the shader cache ahead of time"),
                            ("fix-shaders", cmd_fix_shaders, "move the shader cache aside so it is rebuilt"),
                            ("set", cmd_set, "show or change settings (KEY=VALUE ...)"),

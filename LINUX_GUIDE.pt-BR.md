@@ -2,11 +2,13 @@
 
 [English](LINUX_GUIDE.md) | [Русский](LINUX_GUIDE.ru.md) | **Português (Brasil)**
 
-O `victory-linux` inicia o VIctory AMD no Linux pelo Proton. É um único arquivo Python, sem dependências, e faz no Linux o
-que o `VIctory.ps1` faz no Windows: examina o PC, escolhe as configurações, monta o cache de shaders e inicia o jogo.
+O `victory-linux` inicia o VIctory AMD no Linux pelo Proton. É um único arquivo Python e faz no Linux o que o
+`VIctory.ps1` faz no Windows: examina o PC, escolhe as configurações, monta o cache de shaders e inicia o jogo, por uma janela
+ou pelo terminal.
 
 **Estado: roda no mundo 3D com imagem, a cerca de 15 fps no PC de teste.** O launcher contorna os travamentos aleatórios e o
-mundo 3D preto. Três execuções de cinco minutos passaram assim; sessões mais longas não foram testadas. Tudo foi testado em
+mundo 3D preto. Uma sessão de 44 minutos passou assim, mas com
+[texturas que faltam e oscilam](#texturas-e-luzes). Tudo foi testado em
 [um único PC](#o-pc-de-teste): leia os [resultados](#resultados) e os [problemas conhecidos](#problemas-conhecidos) antes de
 tentar.
 
@@ -18,7 +20,8 @@ Este repositório e suas releases não contêm conteúdo do jogo. Os arquivos s�
 - `umu-launcher`. No CachyOS e no Arch: `sudo pacman -S umu-launcher`.
 - **GE-Proton**, em `compatibilitytools.d` da Steam. Se não houver nenhum, o umu baixa um. Na experiência de quem testou, os
   outros Protons caem ao compilar os shaders ou ao abrir o mundo 3D.
-- Python 3.9 ou mais novo (testado com 3.14) e `lspci` (`pciutils`).
+- Python 3.9 ou mais novo (testado com 3.14) e `lspci` (`pciutils`). Para a janela, GTK 4.10 ou mais novo e PyGObject: no
+  CachyOS e no Arch, `sudo pacman -S gtk4 python-gobject`. Os comandos não precisam deles.
 - Uma pasta do jogo com um único `.exe`. Se houver mais de um, diga qual:
   `./victory-linux set GameExe=seu_executavel.exe`.
 - O `d3dcompiler_47.dll` de 64 bits da Microsoft **do Windows 10**. Muitos jogos da Steam o trazem, e o `setup` procura neles.
@@ -38,13 +41,24 @@ chmod +x victory-linux
 ./victory-linux play
 ```
 
+Tudo menos o primeiro passo também pode ser feito na janela: `./victory-linux`.
+
 Se o `setup` não achar um compilador que sirva, informe um:
 `./victory-linux setup --d3dcompiler /caminho/d3dcompiler_47.dll`.
+
+## A janela
+
+`./victory-linux`, ou `./victory-linux config`, abre a janela. Ela tem as opções do launcher do Windows e grava o mesmo
+`victory.ini`. O PLAY inicia o jogo e vira STOP, que encerra o jogo na hora, mesmo travado. O jogo continua quando a janela é
+fechada. Output mostra o que o último comando disse (fica em `logs/launcher.log`).
+
+Ela é desenhada pela CPU, para não tirar VRAM do jogo. `GSK_RENDERER` escolhe outro renderizador.
 
 ## Comandos
 
 | Comando | O que faz |
 |---|---|
+| nenhum, `config` | Abre a janela |
 | `setup` | Cria o prefixo do Proton, instala o vcrun2022 e o compilador HLSL, e põe no lugar os arquivos que a extração deixou com `\` no nome |
 | `doctor` | Confere o PC, os arquivos, o prefixo e o Proton |
 | `play` | Completa o cache de shaders e inicia o jogo. `--dry-run` mostra as configurações e para |
@@ -73,7 +87,7 @@ dois. Sobre eles, no Linux:
 
 O que estiver em `Extra` no `victory.ini` vence, por exemplo `./victory-linux set "Extra=VICTORY_SKIP_INTRO=1"`.
 
-Ainda não há: janela, Import Save, Updates nem o mod de resolução e ultrawide. Sem o mod, `Resolution` define só o tamanho
+Ainda não há: Import Save, Updates nem o mod de resolução e ultrawide. Sem o mod, `Resolution` define só o tamanho
 informado à janela; o jogo renderiza no tamanho do próprio perfil (Series S 1080p, Series X 4K).
 
 ## O PC de teste
@@ -114,17 +128,22 @@ janela que não está preta, medida a cada 20 s no mundo.
 | **12** | igual | 43-100%, um 0% (b) | 3398 | 14,4 fps | 9,4 | 12,0% | sem travar em 300 s |
 | **13** | igual, FSR 3 | 56-100%, um 0% (b) | 3261 | 14,3 fps | 8,2 | 15,3% | sem travar em 300 s |
 | 14 | como a 11, sem `GUARD_ASK=1` | não medido | 19 | | | | travou aos 28 s |
+| **15** | o do launcher, `PORT_ALL=0` e mais memória para texturas (c), jogado | não medido | 28925 | 13.8 fps | 9.1 | 15.8% | fechado pelo jogador após 44 min |
 
 (a) A execução 10 tem o mesmo perfil da 7 e mostra um mundo preto, então entenda essas taxas como as de quadros pretos. Uma
 versão anterior deste guia dava os 20 fps das execuções 7 a 9 como resultado; a imagem do mundo não tinha sido conferida.
 (b) Numa tela de carregamento: ali há de 0 a 9 draws por quadro, e o mundo vem depois.
+
+(c) `VICTORY_TEXTURE_MAX=512`, `VICTORY_TEXTURE_ROOM_PERCENT=91`, `VICTORY_TEXTURE_KEEP_PERCENT=84`,
+`VICTORY_CARD_ROOM_FOR_TARGETS_MB=1280`.
 
 (`PORT_...` e `GUARD_ASK` são as opções de mesmo nome com o prefixo `VICTORY`.) Os tempos contam desde o início do log, com o
 carregamento. Nas execuções 5 a 14 o script apertou Enter na tela inicial e mais nada. Na 3 e na 4 não apertou nada; se alguém
 no PC apertou, não foi registrado.
 
 As execuções 11 a 13 passaram por cenas diferentes nos cinco minutos, então não comparam o FSR 4 com o FSR 3. Não há medição
-deste PC no Windows. "Aceso" diz que há imagem, não que ela está certa: malhas e texturas não foram conferidas uma a uma.
+deste PC no Windows. "Aceso" diz que há imagem, não que ela está certa: veja
+[texturas e luzes](#texturas-e-luzes).
 
 ## Problemas conhecidos
 
@@ -149,7 +168,8 @@ vkd3d-proton e do RADV, não se sabe. FSR 3 e FSR 4 não fazem diferença.
 
 **7 de 7 execuções no mundo 3D sem `VICTORY_GUARD_ASK=1` travaram** (1 a 6 e 14), cada uma num momento diferente. A imagem
 para de vez enquanto o som ambiente continua. O log termina no meio, sem erro, o processo continua vivo e precisa ser
-encerrado. Com a opção, que o launcher liga, 6 de 6 execuções de 300 s no mundo não travaram.
+encerrado. Com a opção, que o launcher liga, 6 de 6 execuções de 300 s no mundo não travaram, nem uma sessão de 44 minutos
+(execução 15).
 
 O que se viu nas execuções travadas:
 
@@ -169,6 +189,21 @@ justamente ali; o Windows os põe em outro lugar. Uma alocação feita com o `GU
 
 `VICTORY_GUARD_ASK=1` faz o runtime perguntar sempre. Quanto isso custa em quadros não foi medido. A correção no runtime seria
 consultar o `is_view` quando o primeiro bloco está apenas ausente.
+
+### Texturas e luzes
+
+Visto pelo jogador: com `PORT_ALL=1`, rostos dos quais só aparecem os olhos e a boca; na execução 15 (`PORT_ALL=0`), depois de
+um tempo, texturas que somem, voltam e aparecem tarde, e luzes que mudam de cor como estrobos. Se os rostos também faltavam na
+execução 15 não foi registrado. **A causa não é conhecida.**
+
+Os rostos não faltam por VRAM negada a texturas (uma execução curta sem nenhuma recusa não os tinha), nem pelos shaders
+traduzidos que dava para comparar (25.709, traduzidos de novo, são idênticos byte a byte; 1.629 que execuções seguintes criaram
+não foram comparados).
+
+Na execução 15 a VRAM ficou cheia na maior parte do tempo (10,7 a 10,9 de 11,5 GB). As recusas de textura vieram em rajadas nos
+minutos 2 a 14 e 42 a 44, e não houve nenhuma nos 28 minutos entre elas. Os slots que continuaram mostrando a textura antiga
+enquanto a nova não ficava pronta (`VICTORY_KEEP_SHOWN=2`) passaram de cerca de 60.000 a cada dois minutos (minutos 14
+a 22) para cerca de 140.000 (minutos 36 a 44). Se é isso que se vê, não foi testado.
 
 ### Outros
 
