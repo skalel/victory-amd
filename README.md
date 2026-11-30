@@ -1,6 +1,6 @@
 # VIctory AMD
 
-**English** | [Русский](README.ru.md)
+**English** | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md)
 
 An AMD Radeon-focused fork of the VIctory Xbox Series compatibility layer, tuned for stable frame pacing and a one-click launcher.
 
@@ -15,7 +15,7 @@ This repository and its releases contain no game content. You supply the files y
 | RAM | 16 GB, pagefile on an SSD | 32 GB |
 | OS | Windows 10 (64-bit) | Windows 11 |
 | Driver | Current AMD Adrenalin | Current AMD Adrenalin |
-| Linux | Experimental: see [docs/en/LINUX_GUIDE.md](docs/en/LINUX_GUIDE.md) | |
+| Linux | Experimental: see [LINUX_GUIDE.md](LINUX_GUIDE.md) | |
 
 NVIDIA and Intel GPUs are not supported.
 
@@ -23,21 +23,21 @@ NVIDIA and Intel GPUs are not supported.
 
 1. Download the latest zip from [Releases](../../releases) and extract it to a folder on an SSD.
 2. Run `VIctory Launcher.cmd`.
-3. Click `...` next to **Game folder** and pick the folder that holds your own files.
+3. Click `...` next to **Game folder** and pick the folder of your own copy of the game: the one with `game_scarlett_master.exe` and `MicrosoftGame.config` in it.
 4. Click **Warm Shaders** once and let it finish, then click **PLAY**.
 
 The launcher detects your GPU generation, VRAM, RAM and CPU threads and picks settings to match. Settings are saved to `victory.ini` next to the launcher.
 
 ## Linux (experimental)
 
-`victory-linux` (in [`release/`](release)) starts the game through GE-Proton with the profiles of the Windows launcher. On the one PC it was tested on (CachyOS, RX 6750 XT) it runs in the 3D world at about 20 fps. Random freezes are worked around by the launcher: three runs of five minutes went through, and longer ones have not been tested. Setup, the test PC, results and known problems are in [docs/en/LINUX_GUIDE.md](docs/en/LINUX_GUIDE.md).
+`victory-linux` (in [`release/`](release)) starts the game through GE-Proton with the profiles of the Windows launcher. On the one PC it was tested on (CachyOS, RX 6750 XT) it runs in the 3D world at about 15 fps. Random freezes and a black 3D world are worked around by the launcher: three runs of five minutes went through, and longer ones have not been tested. Setup, the test PC, results and known problems are in [LINUX_GUIDE.md](LINUX_GUIDE.md).
 
 ## Launcher options
 
 | Option | Choices | Notes |
 |---|---|---|
 | Quality | Auto, High, Medium, Low | Auto: High on 16 GB+ VRAM, Medium on 12 GB, Low below |
-| Resolution | Auto, 1080p, 1440p, 4K | Auto: 1440p on 16 GB+ VRAM, 1080p below |
+| Resolution | Auto, 1080p, 1440p, 4K | Auto: the profile's own size (Series S 1080p with FSR from 720p, Series X 4K). Another size: the game renders and lays out its HUD for it (the free VI-Ultrawide mod, downloaded once); the game's own upscaler is used then |
 | Console profile | Auto, Series X, Series S | Auto: Series X needs 32 GB RAM and 16 GB VRAM; otherwise Series S |
 | Frame rate | Locked 30, Locked 30 + Frame Gen, Uncapped (unstable) | Frame Gen uses AMD FidelityFX |
 | Ray tracing | Off, Software | Software costs performance |
@@ -75,7 +75,8 @@ A controller works as well.
 - **Stutter in new areas:** run **Warm Shaders** again. If visuals are broken after an update, use **Fix Shaders** and then **Warm Shaders**.
 - **Out of memory / exits mid-game:** set Console profile to Series S and Quality to Low, and make sure the pagefile is on an SSD and system managed.
 - **Textures load late or look wrong:** lower Quality one step; close other GPU-heavy apps.
-- **Linux:** see the known problems in [docs/en/LINUX_GUIDE.md](docs/en/LINUX_GUIDE.md#known-problems).
+- **Linux:** see the known problems in [LINUX_GUIDE.md](LINUX_GUIDE.md#known-problems).
+- **PlayStation controller does nothing:** only Xbox-type (XInput) controllers are read. Use DS4Windows with its Xbox controller emulation.
 - **Reporting a bug:** attach the `run-*.log` and `settings-*.txt` from the same launch (Logs button).
 
 ## Credits

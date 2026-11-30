@@ -10,7 +10,7 @@ $out=@()
 foreach($c in (Get-Content $CasesFile -Raw | ConvertFrom-Json)){
   $s=[ordered]@{}; foreach($k in $Defaults.Keys){$s[$k]=$Defaults[$k]}
   foreach($p in $c.s.PSObject.Properties){$s[$p.Name]=$p.Value}
-  $t=Get-Tier $c.hw $s
+  $t=Get-Tier $c.hw $s $true  # no resolution mod: it is not set up on Linux
   $e=[ordered]@{}
   foreach($m in @($Base,$t.Env)){foreach($k in $m.Keys){$e[$k]=[string]$m[$k]}}
   $out+=[pscustomobject]@{env=$e;console=$t.Console;summary=$t.Summary}

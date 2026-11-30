@@ -89,11 +89,12 @@ class Profiles(unittest.TestCase):
     def test_linux_keeps_the_titles_memory_off_the_disk(self):
         self.assertEqual(v.get_tier(hw(ram=16), dict(v.DEFAULTS)).env["VICTORY_FILE_PHYSICAL"], "0")
 
-    def test_linux_never_reads_constants_in_place(self):
-        # Without PLACE=0, every frame is black on vkd3d-proton and RADV, whatever the quality.
+    def test_linux_keeps_the_titles_32_bit_heap_out_of_place(self):
+        # In place, the menu shows or not (VICTORY_PORT_CBV_PLACE) but the 3D world is black, whatever the quality.
         for quality in ("High", "Medium", "Low"):
             e = v.get_tier(hw(), {**v.DEFAULTS, "Quality": quality}).env
-            self.assertEqual((e["VICTORY_PORT_CBV"], e["VICTORY_PORT_CONSTANTS"], e["VICTORY_PORT_CBV_PLACE"]), ("1", "1", "0"))
+            self.assertEqual(e["VICTORY_PORT_CONSTANTS"], "0")
+            self.assertNotIn("VICTORY_PORT_CBV_PLACE", e)
 
     def test_linux_asks_what_memory_it_may_guard(self):
         # Otherwise a buffer at a null address gets the process's own heap and stack made read-only, and the game freezes.

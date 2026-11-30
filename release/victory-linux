@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SHADERS = "shaders.rpf"  # the file of the game folder that `victory.exe shaders` translates
-PORTED_FROM = "v2026.11.30.4"  # the release whose VIctory.ps1 the profiles below were taken from
+PORTED_FROM = "v2026.11.30.5"  # the release whose VIctory.ps1 the profiles below were taken from
 
 Hardware = namedtuple("Hardware", "gpu gen vram_gb ram_gb threads cpu")
 Tier = namedtuple("Tier", "env console summary")
@@ -44,7 +44,7 @@ CHOICES = {
     "FrameGen": ["Off", "Auto (newest for this card)", "FSR 3 FG", "FSR 4 FG"], "RayTracing": ["Off", "Software"],
     "Window": ["Borderless", "Windowed"], "Overlay": ["Off", "On"], "Mouse": ["On", "Off"],
     "Performance": ["Off", "On"], "Precompile": ["On", "Off"],
-    # The ultrawide mod of the Windows launcher is not set up here.
+    # The resolution and ultrawide mod of the Windows launcher is not set up here.
     "Ultrawide": ["Auto", "Off"],
 }
 
@@ -178,15 +178,15 @@ QUALITY = {
 POOLS = switches("""
 VICTORY_LIST_IDLE_MOST=128 VICTORY_LIST_IDLE_TRIM_S=30 VICTORY_LATE_WAIT_LISTS=128 VICTORY_SNAPSHOT_POOL=24
 VICTORY_STAGING_MAX_MB=96 VICTORY_STAGING_IDLE_MS=1000 VICTORY_WINDOW_IDLE_MS=2000 VICTORY_READ_KEEP_MB=8
+VICTORY_CARD_WINDOW_IDLE_MS=30000
 VICTORY_SEND_SPARE_MB=128 VICTORY_SCRATCH_SPARE_MB=128
 """)
 # Under Wine a committed section is already a sparse file, free until touched; backing it with a file
 # on the disk as well only adds writes (to a compressed, copy-on-write one on btrfs).
 LINUX = {"VICTORY_FILE_PHYSICAL": "0"}
-# With VICTORY_PORT_CONSTANTS=1 and VICTORY_PORT_CBV=1, shaders read the title's constants in its own memory, and on
-# vkd3d-proton and RADV every frame comes out black (measured: GE-Proton11-15, Mesa 26.3.1, Navi 22). Copied, they work;
-# the shaders stay the same ones, so nothing is translated or compiled again.
-LINUX["VICTORY_PORT_CBV_PLACE"] = "0"
+# Used in place (VICTORY_PORT_CONSTANTS=1), the title's 32-bit graphics heap makes the 3D world black on vkd3d-proton and
+# RADV (measured: GE-Proton11-15, Mesa 26.3.1, Navi 22). The rest of its memory may stay in place (VICTORY_PORT_ALL).
+LINUX["VICTORY_PORT_CONSTANTS"] = "0"
 # A range that begins in a hole the runtime knows is taken for the title's memory without asking. The title has buffers at
 # a null address, and Wine keeps the process's first stack and its heap just above it: they were made read-only, an
 # allocation made under the guards' lock faulted, and the game froze for good. Asked every time, they are left alone.
@@ -213,19 +213,21 @@ def get_tier(hw, s, linux=True):
     if t <= 12:
         e["VICTORY_HELPER_PRIORITY"], e["VICTORY_SUBMIT_FRAMES"] = "0", "1"
 
-    res = s["Resolution"]
-    if res == "Auto":
-        res = "1440p" if hw.vram_gb >= 16 else "1080p"
-    e["VICTORY_DISPLAY_MODE"] = {"4K": "3840x2160", "1440p": "2560x1440"}.get(res, "1920x1080")
     profile = "Series S" if plain["Console"] == "Auto" else plain["Console"]
     console = "series-x" if profile == "Series X" else "series-s"
     if console == "series-s":
         e["VICTORY_FSR_4K"] = "0"
-    res = f"{res} {profile}"
+    # The size the window is told. The game renders at its profile's own: another one takes the resolution mod of the
+    # Windows launcher, which is not set up here (this is what VIctory.ps1 does when the mod cannot be fetched).
+    size = s["Resolution"]
+    if size == "Auto":
+        size = "1440p" if hw.vram_gb >= 16 else "1080p"
+    e["VICTORY_DISPLAY_MODE"] = {"4K": "3840x2160", "1440p": "2560x1440"}.get(size, "1920x1080")
+    res = f"{'4K' if console == 'series-x' else '1080p'} {profile}"
 
     up = plain["Upscaler"]
     if up == "Auto":
-        up = "FSR 4" if hw.gen == "RDNA4" else "FSR 3"
+        up = "FSR 4" if newer else "FSR 3"
     if up == "FSR 4" and not newer:
         up = "FSR 3"
     if up == "Off":
@@ -237,7 +239,7 @@ def get_tier(hw, s, linux=True):
             e["VICTORY_FSR_4K"] = s["UpscaleQuality"].lower()
     fg = plain["FrameGen"]
     if fg == "Auto":
-        fg = "FSR 4 FG" if hw.gen == "RDNA4" else "FSR 3 FG"
+        fg = "FSR 4 FG" if newer else "FSR 3 FG"
     if s["FrameRate"] == "Locked 30 + Frame Gen" and fg == "Off":
         fg = "FSR 3 FG"
     if fg == "FSR 4 FG" and not newer:

@@ -1,15 +1,15 @@
 # Linux guide (experimental)
 
-**English** | [Русский](../ru/LINUX_GUIDE.md)
+**English** | [Русский](LINUX_GUIDE.ru.md) | [Português (Brasil)](LINUX_GUIDE.pt-BR.md)
 
 `victory-linux` starts VIctory AMD on Linux through Proton. It is one Python file with no dependencies, and does on
 Linux what `VIctory.ps1` does on Windows: it looks at the PC, picks the settings, builds the shader cache and starts
 the game.
 
-**State: it reaches the 3D world and stays there, at about 20 fps on the test PC.** It used to end in a random freeze after
-one to two minutes; the launcher now works around the cause, and three runs of five minutes in the world went through.
-Longer sessions have not been tested. It has been tested on [one PC](#the-pc-it-was-tested-on): see the
-[results](#results) and the [known problems](#known-problems) before you try it.
+**State: it runs in the 3D world with a picture, at about 15 fps on the test PC.** Random freezes and a black 3D world are
+worked around by the launcher. Three runs of five minutes went through that way; longer sessions have not been tested. It
+has been tested on [one PC](#the-pc-it-was-tested-on): see the [results](#results) and the
+[known problems](#known-problems) before you try it.
 
 This repository and its releases contain no game content. You supply the files yourself.
 
@@ -60,12 +60,12 @@ Each `play` writes `run-*.log`, `settings-*.txt` and `frames-*.csv` to `logs/`.
 
 ## What is different from Windows
 
-The profiles are those of `VIctory.ps1` (v2026.11.30.4). `release/tests` runs the original `Get-Tier` in PowerShell and
+The profiles are those of `VIctory.ps1` (v2026.11.30.5). `release/tests` runs the original `Get-Tier` in PowerShell and
 compares the two. On top of them, on Linux:
 
 | Setting | Why |
 |---|---|
-| `VICTORY_PORT_CBV_PLACE=0` | With constants read in place (`VICTORY_PORT_CONSTANTS=1` and `VICTORY_PORT_CBV=1`) every frame is black on the test PC. Copied, the picture is there, and compiled shaders stay valid |
+| `VICTORY_PORT_CONSTANTS=0` | With the title's 32-bit graphics heap used in place, the 3D world is [black](#black-screen) on the test PC. The rest of its memory stays in place (`VICTORY_PORT_ALL=1`) |
 | `VICTORY_GUARD_ASK=1` | Without it the game [freezes at random](#random-crashes-freezes): the runtime makes memory of the process itself read-only |
 | `VICTORY_FILE_PHYSICAL=0` | A committed section is already a sparse file under Wine; a second file on the disk only adds writes |
 | `d3dcompiler_47=n`, `d3d12,d3d12core=n` | Microsoft's compiler and vkd3d-proton, not Wine's own |
@@ -73,7 +73,8 @@ compares the two. On top of them, on Linux:
 
 Anything in `Extra` of `victory.ini` wins over these, for example `./victory-linux set "Extra=VICTORY_SKIP_INTRO=1"`.
 
-Not there yet: a window, Import Save, Updates, and the ultrawide mod.
+Not there yet: a window, Import Save, Updates, and the resolution and ultrawide mod. Without the mod, `Resolution` sets only
+the size the window is told; the game renders at its profile's own (Series S 1080p, Series X 4K).
 
 ## The PC it was tested on
 
@@ -93,48 +94,70 @@ Not there yet: a window, Import Save, Updates, and the ultrawide mod.
 
 ## Results
 
-Release v2026.11.30.4, 2026-11-30, warm shader cache, no Proton log. The profile picked by Auto: Medium quality, 1080p
-Series S, FSR 3, locked 30, no frame generation. Intro skipped (`VICTORY_SKIP_INTRO=1`).
+2026-11-30, `victory.exe` of release v2026.11.30.4, warm shader cache, no Proton log, intro skipped
+(`VICTORY_SKIP_INTRO=1`). The profile picked by Auto: Medium quality, 1080p Series S, locked 30, no frame generation. Runs 11
+to 14 use the profiles of v2026.11.30.5, on the same `victory.exe`; that release itself has not been run here.
 
-**Picture.** With the Windows profile unchanged the window stays black: 0% of it lit at the menu, in repeated runs.
-With `VICTORY_PORT_CBV_PLACE=0`, 99.9% is lit. Only brightness was measured; whether every mesh and texture in the 3D
-world is right has not been checked.
+Frame rates count frames with at least 500 draws, which leaves menus and loading screens out. "Lit" is the share of the middle
+of the window that is not black, every 20 s in the world.
 
-**Frame rate and freezes.** Frames with at least 500 draws, which leaves menus and loading screens out:
-
-| Run | Profile | Frames | Median | p10 | 1% low | Over 100 ms | End |
+| Run | Profile | Lit in the world | Frames | Median | p10 | Over 100 ms | End |
 |---|---|---|---|---|---|---|---|
-| 1 | Windows + `PORT_CBV_PLACE=0`, played | 308 | 22.5 fps | 10.7 | 1.9 | 27 (8.8%) | froze after 62 s |
-| 2 | as 1, `PORT_CONSTANTS=0`, `PORT_ALL=0`, played | 604 | 15.6 fps | 10.1 | 4.2 | 58 (9.6%) | froze after 73 s |
-| 3 | as 2, started by a script | not recorded | | | | | froze after 50 s |
-| 4 | as 2, started by a script | not recorded | | | | | froze after 136 s |
-| 5 | as 1, script | 4 | | | | | froze after 32 s |
-| 6 | as 1, script | 399 | 15.3 fps | 7.9 | 3.3 | 71 (17.8%) | froze after 69 s |
-| 7 | as 1, `GUARD_ASK=1`, script | 5252 | 20.7 fps | 14.6 | 6.9 | 127 (2.4%) | **no freeze**, stopped after 300 s in the world |
-| 8 | as 7, script | 5119 | 20.5 fps | 14.3 | 6.5 | 147 (2.9%) | **no freeze**, same |
-| 9 | as 7, script | 5006 | 20.3 fps | 14.1 | 7.1 | 128 (2.6%) | **no freeze**, same |
+| 1 | Windows + `PORT_CBV_PLACE=0`, FSR 3, played | not measured (a) | 308 | 22.5 fps | 10.7 | 8.8% | froze after 62 s |
+| 2 | as 1, `PORT_CONSTANTS=0`, `PORT_ALL=0`, played | not measured | 604 | 15.6 fps | 10.1 | 9.6% | froze after 73 s |
+| 3, 4 | as 2, started by a script | not measured | not recorded | | | | froze after 50 s, 136 s |
+| 5 | as 1, script | not measured (a) | 4 | | | | froze after 32 s |
+| 6 | as 1, script | not measured (a) | 399 | 15.3 fps | 7.9 | 17.8% | froze after 69 s |
+| 7, 8, 9 | as 1, `GUARD_ASK=1`, script | not measured (a) | 5252, 5119, 5006 | 20.7, 20.5, 20.3 fps | 14.6, 14.3, 14.1 | 2.4%, 2.9%, 2.6% | no freeze in 300 s |
+| 10 | as 7, 100 s | **0%** (7% once) | | | | | |
+| **11** | **the launcher's**: `PORT_CONSTANTS=0`, `GUARD_ASK=1`, FSR 4 | 65-100% | 4138 | 15.7 fps | 11.2 | 6.4% | no freeze in 300 s |
+| **12** | same | 43-100%, one 0% (b) | 3398 | 14.4 fps | 9.4 | 12.0% | no freeze in 300 s |
+| **13** | same, FSR 3 | 56-100%, one 0% (b) | 3261 | 14.3 fps | 8.2 | 15.3% | no freeze in 300 s |
+| 14 | as 11, without `GUARD_ASK=1` | not measured | 19 | | | | froze after 28 s |
+
+(a) Run 10 has the same profile as 7 and shows a black world, so take these frame rates as those of black frames. An earlier
+version of this guide gave run 7 to 9's 20 fps as the result; the world had not been looked at.
+(b) At a loading screen: 0 to 9 draws a frame there, and the world after it.
 
 (`PORT_...` and `GUARD_ASK` stand for the switches of those names with the `VICTORY` prefix.) Times are from the start of
-the log, loading included. In runs 5 to 9 the script pressed Enter at the start screen and nothing else. In runs 3 and 4 it
+the log, loading included. In runs 5 to 14 the script pressed Enter at the start screen and nothing else. In runs 3 and 4 it
 pressed nothing; whether somebody at the PC did was not recorded.
 
-Runs 7 to 9 are the same scene and can be compared with each other. Runs 1 to 6 are short and in different places: do not
-read them against the others. There is no measurement of this PC under Windows.
+Runs 11 to 13 went through different scenes in their five minutes, so they do not compare FSR 4 with FSR 3. There is no
+measurement of this PC under Windows. "Lit" says that there is a picture, not that it is right: meshes and textures have not
+been checked one by one.
 
 ## Known problems
 
+### Black screen
+
+With the Windows profile unchanged everything is black, the menu too (0% lit, in repeated runs). One switch at a time, in the
+world, over 80 s:
+
+| Changed | Lit in the world |
+|---|---|
+| `PORT_CBV_PLACE=0` (the menu is 99.9% lit, though) | 0% |
+| `PORT_CBV_PLACE=0`, `PORT_ALL=0` | 0% |
+| `PORT_CBV_PLACE=0`, `PORT_CONSTANTS=0` | 95-100% |
+| `PORT_CBV_PLACE=0`, `PORT_CONSTANTS=0`, `PORT_ALL=0` | 71-100% |
+| `PORT_CONSTANTS=0` | 50-100% |
+
+With only the 32-bit graphics heap in place (second line: 1 region, 185 MB) the world is black; with everything but that heap
+in place it is not. So it is that heap, and the launcher keeps it out of place. Why the card does not read it
+right through vkd3d-proton and RADV is not known. FSR 3 and FSR 4 make no difference.
+
 ### Random crashes (freezes)
 
-**6 of 6 runs in the 3D world without `VICTORY_GUARD_ASK=1` froze**, at a different moment each time. The picture stops for
-good while the ambient sound goes on playing. The log ends in mid-run with no error, the process stays alive, and it has
-to be killed. With the switch, which the launcher sets, 3 of 3 runs of 300 s in the world did not.
+**7 of 7 runs in the 3D world without `VICTORY_GUARD_ASK=1` froze** (runs 1 to 6 and 14), at a different moment each time. The
+picture stops for good while the ambient sound goes on playing. The log ends in mid-run with no error, the process stays
+alive, and it has to be killed. With the switch, which the launcher sets, 6 of 6 runs of 300 s in the world did not.
 
 What was seen in frozen runs:
 
 - The card is idle (0% busy) and the kernel logs no GPU reset or hang. There was RAM to spare (5 GB in run 3).
 - Private memory of the process below 32 MB had become read-only, in whole 64 KiB blocks: the stack of the first thread
-  (`0x20000-0x110000`) and the process heap (`0x160000-0x260000`). It was so in each of the 3 frozen runs looked at
-  (4, 5 and 6), and in none of the runs with the switch.
+  (`0x20000-0x110000`) and most of the process heap (`0x160000-0x260000`). It was so in each of the 4 frozen runs looked at
+  (4, 5, 6 and 14), and in none of the runs with the switch.
 - In run 4, five threads stood in the runtime's write-fault handler waiting for the `GUARDS` lock, two of them interrupted
   by a write to that heap inside `RtlReAllocateHeap`. `victory-submit` and four other `victory-wide` threads waited for the
   same lock. One `victory-wide` thread was asking about the range `0x0-0xC0000`, another about `0x0-0x10000`.

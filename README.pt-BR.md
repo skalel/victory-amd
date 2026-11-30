@@ -1,0 +1,88 @@
+# VIctory AMD
+
+[English](README.md) | [Русский](README.ru.md) | **Português (Brasil)**
+
+Um fork da camada de compatibilidade VIctory, do Xbox Series, voltado para AMD Radeon: tempo de quadro estável e launcher de um clique.
+
+Este repositório e suas releases não contêm conteúdo do jogo. Os arquivos são seus.
+
+## Requisitos
+
+| | Mínimo | Recomendado |
+|---|---|---|
+| GPU | AMD RDNA2 (RX 6000) com mesh shaders | RDNA3 (RX 7000) ou RDNA4 (RX 9000) |
+| VRAM | 8 GB | 16 GB ou mais |
+| RAM | 16 GB, arquivo de paginação em SSD | 32 GB |
+| SO | Windows 10 (64 bits) | Windows 11 |
+| Driver | AMD Adrenalin atual | AMD Adrenalin atual |
+| Linux | Experimental: veja [LINUX_GUIDE.pt-BR.md](LINUX_GUIDE.pt-BR.md) | |
+
+GPUs NVIDIA e Intel não são suportadas.
+
+## Início rápido
+
+1. Baixe o zip mais recente em [Releases](../../releases) e extraia em uma pasta num SSD.
+2. Execute `VIctory Launcher.cmd`.
+3. Clique em `...` ao lado de **Game folder** e escolha a pasta da sua própria cópia do jogo: a que tem `seu_executavel.exe` e `MicrosoftGame.config`.
+4. Clique em **Warm Shaders** uma vez, espere terminar e clique em **PLAY**.
+
+O launcher detecta a geração da GPU, a VRAM, a RAM e os threads da CPU e escolhe as configurações. Elas ficam em `victory.ini`, ao lado do launcher.
+
+## Linux (experimental)
+
+O `victory-linux` (em [`release/`](release)) inicia o jogo pelo GE-Proton com os perfis do launcher do Windows. No único PC testado (CachyOS, RX 6750 XT), ele roda no mundo 3D a cerca de 15 fps. O launcher contorna os travamentos aleatórios e o mundo 3D preto: três execuções de cinco minutos passaram, e sessões mais longas não foram testadas. Instalação, PC de teste, resultados e problemas conhecidos estão em [LINUX_GUIDE.pt-BR.md](LINUX_GUIDE.pt-BR.md).
+
+## Opções do launcher
+
+| Opção | Valores | Observações |
+|---|---|---|
+| Quality | Auto, High, Medium, Low | Auto: High com 16 GB ou mais de VRAM, Medium com 12 GB, Low abaixo disso |
+| Resolution | Auto, 1080p, 1440p, 4K | Auto: o tamanho do próprio perfil (Series S 1080p com FSR a partir de 720p, Series X 4K). Outro tamanho: o jogo renderiza nele e ajusta o HUD (mod gratuito VI-Ultrawide, baixado uma vez); nesse caso é usado o upscaler do próprio jogo |
+| Console profile | Auto, Series X, Series S | Auto: Series X precisa de 32 GB de RAM e 16 GB de VRAM; caso contrário, Series S |
+| Frame rate | Locked 30, Locked 30 + Frame Gen, Uncapped (unstable) | O Frame Gen usa o AMD FidelityFX |
+| Ray tracing | Off, Software | Software custa desempenho |
+| Window | Borderless, Windowed | |
+| F3 overlay at start | Off, On | F3 liga e desliga no jogo em qualquer caso |
+| Mouse and keyboard | On, Off | |
+| Ultrawide | Auto, Off | Auto: em monitor mais largo que 16:9, o mod gratuito VI-Ultrawide é baixado uma vez (com hash conferido) para resolução, campo de visão e HUD corretos |
+| Advanced switches | Pares `VICTORY_...=valor` ou `MIMALLOC_...=valor` | Separados por `;` (os valores podem ter espaços); só para testes |
+
+| Botão | O que faz |
+|---|---|
+| PLAY | Inicia o jogo com as configurações acima |
+| Warm Shaders | Monta o cache de shaders com antecedência (uma vez, e depois de atualizações) |
+| Fix Shaders | Põe o cache de shaders de lado para que seja refeito; rode Warm Shaders em seguida |
+| Import Save | Importa um save de um zip |
+| Logs | Abre a pasta `logs` (um log e um arquivo de configurações por execução) |
+| Updates | Verifica se há versão nova nas releases deste repositório |
+
+## Controles
+
+| Tecla | Ação |
+|---|---|
+| F3 | Overlay de FPS e estatísticas |
+| F11 ou Alt+Enter | Tela cheia sem bordas |
+| F2 ou `~` | Olhar com o mouse (Esc solta o cursor) |
+| Mouse e teclado | Mapeados para o controle quando "Mouse and keyboard" está em On |
+| Botão esquerdo / direito do mouse | Atirar / mirar. A roda abre a seleção de armas; mova o mouse para escolher |
+| F | Entrar e sair de veículo; dentro dele, W / S aceleram e freiam, o botão direito mira e o esquerdo atira |
+
+Um controle também funciona.
+
+## Solução de problemas
+
+- **Tela preta ou queda ao iniciar:** atualize o driver AMD e instale o Visual C++ 2015-2022 x64. Veja o `logs\run-*.log` mais recente.
+- **Engasgos em áreas novas:** rode **Warm Shaders** de novo. Se a imagem quebrou depois de uma atualização, use **Fix Shaders** e depois **Warm Shaders**.
+- **Falta de memória / o jogo fecha:** use o perfil Series S e Quality Low, e confira se o arquivo de paginação está em SSD e gerenciado pelo sistema.
+- **Texturas demoram ou aparecem erradas:** baixe Quality um nível; feche outros programas que usam a GPU.
+- **Linux:** veja os problemas conhecidos em [LINUX_GUIDE.pt-BR.md](LINUX_GUIDE.pt-BR.md#problemas-conhecidos).
+- **Controle de PlayStation não responde:** só controles do tipo Xbox (XInput) são lidos. Use o DS4Windows com emulação de controle de Xbox.
+- **Para relatar um erro:** anexe o `run-*.log` e o `settings-*.txt` da mesma execução (botão Logs).
+
+## Créditos
+
+Feito sobre o [Marvisak/VIctory](https://github.com/Marvisak/VIctory) e os forks da comunidade [RAZDA4A-XEN](https://github.com/crossducking/RAZDA4A-XEN), hazza, LibsMQG/hle-d3d12-amd, VIctory-RX7600 e OP-lite. Veja [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Licença
+
+GPL-3.0, veja [LICENSE](LICENSE). Os binários de terceiros incluídos mantêm as próprias licenças (veja [THIRD-PARTY.md](THIRD-PARTY.md)). Sem afiliação com a Microsoft ou a AMD, nem aprovação delas.

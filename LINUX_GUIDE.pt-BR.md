@@ -1,0 +1,184 @@
+# Guia do Linux (experimental)
+
+[English](LINUX_GUIDE.md) | [Русский](LINUX_GUIDE.ru.md) | **Português (Brasil)**
+
+O `victory-linux` inicia o VIctory AMD no Linux pelo Proton. É um único arquivo Python, sem dependências, e faz no Linux o
+que o `VIctory.ps1` faz no Windows: examina o PC, escolhe as configurações, monta o cache de shaders e inicia o jogo.
+
+**Estado: roda no mundo 3D com imagem, a cerca de 15 fps no PC de teste.** O launcher contorna os travamentos aleatórios e o
+mundo 3D preto. Três execuções de cinco minutos passaram assim; sessões mais longas não foram testadas. Tudo foi testado em
+[um único PC](#o-pc-de-teste): leia os [resultados](#resultados) e os [problemas conhecidos](#problemas-conhecidos) antes de
+tentar.
+
+Este repositório e suas releases não contêm conteúdo do jogo. Os arquivos são seus.
+
+## O que é preciso
+
+- Uma AMD RX 6000 ou mais nova, com o driver RADV da Mesa.
+- `umu-launcher`. No CachyOS e no Arch: `sudo pacman -S umu-launcher`.
+- **GE-Proton**, em `compatibilitytools.d` da Steam. Se não houver nenhum, o umu baixa um. Na experiência de quem testou, os
+  outros Protons caem ao compilar os shaders ou ao abrir o mundo 3D.
+- Python 3.9 ou mais novo (testado com 3.14) e `lspci` (`pciutils`).
+- Uma pasta do jogo com um único `.exe`. Se houver mais de um, diga qual:
+  `./victory-linux set GameExe=seu_executavel.exe`.
+- O `d3dcompiler_47.dll` de 64 bits da Microsoft **do Windows 10**. Muitos jogos da Steam o trazem, e o `setup` procura neles.
+  O que o winetricks instala é do Windows 8.1 e não tem `cs_5_1`: com ele, alguns passes do jogo não compilam.
+
+## Primeira execução
+
+1. Extraia o zip da release em uma pasta num SSD e ponha o `victory-linux` (de `release/`) ao lado do `victory.exe`.
+2. Rode:
+
+```sh
+chmod +x victory-linux
+./victory-linux setup                      # cria o prefixo do Proton (uma vez)
+./victory-linux set GameDir=/caminho/dos/seus/arquivos
+./victory-linux doctor                     # diz o que falta e como resolver
+./victory-linux warm                       # monta o cache de shaders (demora na primeira vez)
+./victory-linux play
+```
+
+Se o `setup` não achar um compilador que sirva, informe um:
+`./victory-linux setup --d3dcompiler /caminho/d3dcompiler_47.dll`.
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `setup` | Cria o prefixo do Proton, instala o vcrun2022 e o compilador HLSL, e põe no lugar os arquivos que a extração deixou com `\` no nome |
+| `doctor` | Confere o PC, os arquivos, o prefixo e o Proton |
+| `play` | Completa o cache de shaders e inicia o jogo. `--dry-run` mostra as configurações e para |
+| `warm` | Monta o cache de shaders com antecedência |
+| `fix-shaders` | Põe o cache de shaders de lado para que seja refeito; rode `warm` em seguida |
+| `set CHAVE=VALOR` | Altera o `victory.ini`, o mesmo arquivo do launcher do Windows. Sem nada, mostra o conteúdo |
+| `fps` | Taxa de quadros no mundo 3D da última execução (sem menus e carregamento) |
+
+O prefixo é `~/.local/share/victory-linux/prefix`, e o Proton é o GE-Proton mais novo encontrado. `WINEPREFIX` e `PROTONPATH`
+escolhem outros. `VKD3D_CONFIG`, `MANGOHUD` e parecidos são repassados.
+
+Cada `play` grava `run-*.log`, `settings-*.txt` e `frames-*.csv` em `logs/`.
+
+## O que muda em relação ao Windows
+
+Os perfis são os do `VIctory.ps1` (v2026.11.30.5). O `release/tests` executa o `Get-Tier` original no PowerShell e compara os
+dois. Sobre eles, no Linux:
+
+| Configuração | Por quê |
+|---|---|
+| `VICTORY_PORT_CONSTANTS=0` | Com o heap gráfico de 32 bits do jogo usado no lugar, o mundo 3D fica [preto](#tela-preta) no PC de teste. O resto da memória dele continua no lugar (`VICTORY_PORT_ALL=1`) |
+| `VICTORY_GUARD_ASK=1` | Sem isso o jogo [trava ao acaso](#quedas-aleatórias-travamentos): o runtime torna somente leitura a memória do próprio processo |
+| `VICTORY_FILE_PHYSICAL=0` | No Wine, uma seção reservada já é um arquivo esparso; um segundo arquivo no disco só acrescenta gravações |
+| `d3dcompiler_47=n`, `d3d12,d3d12core=n` | O compilador da Microsoft e o vkd3d-proton, e não os do Wine |
+| `MESA_SHADER_CACHE_MAX_SIZE=10G` | A Mesa guarda 1 GB por padrão e descarta o resto: pouco para cerca de 60 mil pipelines |
+
+O que estiver em `Extra` no `victory.ini` vence, por exemplo `./victory-linux set "Extra=VICTORY_SKIP_INTRO=1"`.
+
+Ainda não há: janela, Import Save, Updates nem o mod de resolução e ultrawide. Sem o mod, `Resolution` define só o tamanho
+informado à janela; o jogo renderiza no tamanho do próprio perfil (Series S 1080p, Series X 4K).
+
+## O PC de teste
+
+| | |
+|---|---|
+| CPU | AMD Ryzen 7 5700X, 8 núcleos, 16 threads |
+| GPU | AMD Radeon RX 6750 XT, 12 GB (RDNA2, Navi 22). O log do runtime a chama de RX 6700 XT |
+| RAM | 24 GB (23,4 GiB utilizáveis) e 23,4 GiB de swap em zram |
+| Disco | SSD NVMe, btrfs com `compress=zstd:1` |
+| Tela | 1920x1080, 165 Hz |
+| Distro | CachyOS (rolling, atualizado em novembro de 2026) |
+| Kernel | 7.3.6-3-cachyos, com ntsync |
+| Ambiente | Hyprland 0.57.2 (Wayland; o jogo roda no XWayland) |
+| Driver | Mesa 26.3.1, RADV |
+| Proton | GE-Proton11-15, umu-launcher 1.4.3 |
+| `vm.max_map_count` | 1048576 |
+
+## Resultados
+
+2026-11-30, `victory.exe` da release v2026.11.30.4, cache de shaders pronto, sem log do Proton, abertura pulada
+(`VICTORY_SKIP_INTRO=1`). O perfil escolhido pelo Auto: qualidade Medium, 1080p Series S, travado em 30, sem geração de quadros.
+As execuções 11 a 14 usam os perfis da v2026.11.30.5 no mesmo `victory.exe`; essa release em si não foi executada aqui.
+
+A taxa de quadros conta os quadros com pelo menos 500 draws, o que exclui menus e carregamento. "Aceso" é a parte do meio da
+janela que não está preta, medida a cada 20 s no mundo.
+
+| Execução | Perfil | Aceso no mundo | Quadros | Mediana | p10 | Acima de 100 ms | Fim |
+|---|---|---|---|---|---|---|---|
+| 1 | Windows + `PORT_CBV_PLACE=0`, FSR 3, jogada | não medido (a) | 308 | 22,5 fps | 10,7 | 8,8% | travou aos 62 s |
+| 2 | como a 1, `PORT_CONSTANTS=0`, `PORT_ALL=0`, jogada | não medido | 604 | 15,6 fps | 10,1 | 9,6% | travou aos 73 s |
+| 3, 4 | como a 2, iniciadas por script | não medido | não gravado | | | | travaram aos 50 s e 136 s |
+| 5 | como a 1, script | não medido (a) | 4 | | | | travou aos 32 s |
+| 6 | como a 1, script | não medido (a) | 399 | 15,3 fps | 7,9 | 17,8% | travou aos 69 s |
+| 7, 8, 9 | como a 1, `GUARD_ASK=1`, script | não medido (a) | 5252, 5119, 5006 | 20,7, 20,5, 20,3 fps | 14,6, 14,3, 14,1 | 2,4%, 2,9%, 2,6% | sem travar em 300 s |
+| 10 | como a 7, 100 s | **0%** (7% uma vez) | | | | | |
+| **11** | **o do launcher**: `PORT_CONSTANTS=0`, `GUARD_ASK=1`, FSR 4 | 65-100% | 4138 | 15,7 fps | 11,2 | 6,4% | sem travar em 300 s |
+| **12** | igual | 43-100%, um 0% (b) | 3398 | 14,4 fps | 9,4 | 12,0% | sem travar em 300 s |
+| **13** | igual, FSR 3 | 56-100%, um 0% (b) | 3261 | 14,3 fps | 8,2 | 15,3% | sem travar em 300 s |
+| 14 | como a 11, sem `GUARD_ASK=1` | não medido | 19 | | | | travou aos 28 s |
+
+(a) A execução 10 tem o mesmo perfil da 7 e mostra um mundo preto, então entenda essas taxas como as de quadros pretos. Uma
+versão anterior deste guia dava os 20 fps das execuções 7 a 9 como resultado; a imagem do mundo não tinha sido conferida.
+(b) Numa tela de carregamento: ali há de 0 a 9 draws por quadro, e o mundo vem depois.
+
+(`PORT_...` e `GUARD_ASK` são as opções de mesmo nome com o prefixo `VICTORY`.) Os tempos contam desde o início do log, com o
+carregamento. Nas execuções 5 a 14 o script apertou Enter na tela inicial e mais nada. Na 3 e na 4 não apertou nada; se alguém
+no PC apertou, não foi registrado.
+
+As execuções 11 a 13 passaram por cenas diferentes nos cinco minutos, então não comparam o FSR 4 com o FSR 3. Não há medição
+deste PC no Windows. "Aceso" diz que há imagem, não que ela está certa: malhas e texturas não foram conferidas uma a uma.
+
+## Problemas conhecidos
+
+### Tela preta
+
+Com o perfil do Windows sem mudanças, tudo fica preto, inclusive o menu (0% aceso, em várias execuções). Uma opção por vez, no
+mundo, por 80 s:
+
+| Mudança | Aceso no mundo |
+|---|---|
+| `PORT_CBV_PLACE=0` (o menu, porém, fica 99,9% aceso) | 0% |
+| `PORT_CBV_PLACE=0`, `PORT_ALL=0` | 0% |
+| `PORT_CBV_PLACE=0`, `PORT_CONSTANTS=0` | 95-100% |
+| `PORT_CBV_PLACE=0`, `PORT_CONSTANTS=0`, `PORT_ALL=0` | 71-100% |
+| `PORT_CONSTANTS=0` | 50-100% |
+
+Com só o heap gráfico de 32 bits no lugar (segunda linha: 1 região, 185 MB), o mundo fica preto; com tudo menos esse heap no
+lugar, não fica. Portanto é esse heap, e o launcher não o usa no lugar. Por que a placa não o lê direito através do
+vkd3d-proton e do RADV, não se sabe. FSR 3 e FSR 4 não fazem diferença.
+
+### Quedas aleatórias (travamentos)
+
+**7 de 7 execuções no mundo 3D sem `VICTORY_GUARD_ASK=1` travaram** (1 a 6 e 14), cada uma num momento diferente. A imagem
+para de vez enquanto o som ambiente continua. O log termina no meio, sem erro, o processo continua vivo e precisa ser
+encerrado. Com a opção, que o launcher liga, 6 de 6 execuções de 300 s no mundo não travaram.
+
+O que se viu nas execuções travadas:
+
+- A placa fica ociosa (0% ocupada) e o kernel não registra reset nem travamento da GPU. Sobrava RAM (5 GB na execução 3).
+- A memória privada do processo abaixo de 32 MB tinha virado somente leitura, em blocos inteiros de 64 KiB: a pilha da primeira
+  thread (`0x20000-0x110000`) e a maior parte do heap do processo (`0x160000-0x260000`). Foi assim em cada uma das 4 execuções
+  travadas examinadas (4, 5, 6 e 14) e em nenhuma com a opção.
+- Na execução 4, cinco threads estavam no tratador de falhas de escrita do runtime esperando o lock `GUARDS`, duas delas
+  interrompidas por uma escrita nesse heap dentro do `RtlReAllocateHeap`. A `victory-submit` e outras quatro `victory-wide`
+  esperavam o mesmo lock. Uma `victory-wide` perguntava sobre a faixa `0x0-0xC0000`, e outra sobre `0x0-0x10000`.
+
+De onde vem, pelo código (`guard()` em `crates/victory-gpu/src/watch.rs`): uma faixa cujo primeiro bloco está anotado como
+ausente conta como memória do jogo, e o `is_view` não é consultado. O endereço 0 é um desses buracos, e o jogo tem buffers em
+endereço nulo. Assim, tudo de `0x0` a `0xC0000`, e além, vira somente leitura. O Wine guarda a primeira pilha e o heap
+justamente ali; o Windows os põe em outro lugar. Uma alocação feita com o `GUARDS` tomado falha, e o tratador espera pelo
+`GUARDS`. Qual thread segurava o lock não foi visto: esse último passo vem do código.
+
+`VICTORY_GUARD_ASK=1` faz o runtime perguntar sempre. Quanto isso custa em quadros não foi medido. A correção no runtime seria
+consultar o `is_view` quando o primeiro bloco está apenas ausente.
+
+### Outros
+
+- `no host pipeline library: pipelines are not kept` em todos os logs: a biblioteca de pipelines do runtime não sobe, então só o
+  cache do driver guarda os pipelines compilados.
+- `textures picked by index: the card has no room for more` aparece logo depois que o mundo carrega, com cerca de 8,4 dos
+  11,5 GB do orçamento de VRAM em uso.
+- `--proton-log` grava centenas de megabytes por minuto e deixa o jogo lento: nunca meça com ele ligado.
+
+## Como relatar
+
+Anexe `run-*.log`, `settings-*.txt` e `frames-*.csv` da mesma execução, a saída de `./victory-linux doctor` e as versões da
+distro, do kernel, da Mesa e do Proton. Não anexe conteúdo do jogo nem links para ele.
