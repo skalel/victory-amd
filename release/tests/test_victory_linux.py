@@ -125,6 +125,19 @@ class Profiles(unittest.TestCase):
         for quality in ("High", "Medium", "Low"):
             self.assertEqual(v.get_tier(hw(), {**v.DEFAULTS, "Quality": quality}).env["VICTORY_GUARD_ASK"], "1")
 
+    def test_linux_auto_upscaler_is_fsr_3_on_rx_6000(self):
+        # FSR 4 there turns the picture black for a frame, and then for seconds; FSR 3 and Off do not (measured on Navi 22).
+        tier = v.get_tier(hw(gen="RDNA2"), dict(v.DEFAULTS))
+        self.assertEqual(tier.env["VICTORY_FSR_VERSION"], "3")
+        self.assertIn("FSR 3", tier.summary)
+        for gen in ("RDNA3", "RDNA4"):  # not measured: as on Windows
+            self.assertNotIn("VICTORY_FSR_VERSION", v.get_tier(hw(gen=gen), dict(v.DEFAULTS)).env)
+
+    def test_linux_keeps_an_upscaler_picked_by_hand(self):
+        tier = v.get_tier(hw(gen="RDNA2"), {**v.DEFAULTS, "Upscaler": "FSR 4"})
+        self.assertNotIn("VICTORY_FSR_VERSION", tier.env)
+        self.assertIn("FSR 4", tier.summary)
+
     def test_advanced_switches_win_over_the_linux_values(self):
         s = {**v.DEFAULTS, "Extra": "VICTORY_FILE_PHYSICAL=1"}
         self.assertEqual(v.get_tier(hw(), s).env["VICTORY_FILE_PHYSICAL"], "1")

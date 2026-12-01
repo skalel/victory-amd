@@ -79,13 +79,14 @@ not been measured. `fps` needs them on.
 
 ## What is different from Windows
 
-The profiles are those of `VIctory.ps1` (v2026.11.30.7). `release/tests` runs the original `Get-Tier` in PowerShell and
+The profiles are those of `VIctory.ps1` (v2026.11.30.8). `release/tests` runs the original `Get-Tier` in PowerShell and
 compares the two. On top of them, on Linux:
 
 | Setting | Why |
 |---|---|
 | `VICTORY_PORT_CONSTANTS=0` | With the title's 32-bit graphics heap used in place, the 3D world is [black](#black-screen) on the test PC. The rest of its memory stays in place (`VICTORY_PORT_ALL=1`) |
 | `VICTORY_GUARD_ASK=1` | Without it the game [freezes at random](#random-crashes-freezes): the runtime makes memory of the process itself read-only |
+| `Upscaler`: Auto is FSR 3 on RX 6000 | FSR 4 makes the [picture go black](#the-picture-goes-black-for-moments-fsr-4) there. Picked by hand, it is kept |
 | `VICTORY_FILE_PHYSICAL=0` | A committed section is already a sparse file under Wine; a second file on the disk only adds writes |
 | `d3dcompiler_47=n`, `d3d12,d3d12core=n` | Microsoft's compiler and vkd3d-proton, not Wine's own |
 | `MESA_SHADER_CACHE_MAX_SIZE=10G` | Mesa keeps 1 GB by default and drops the rest: not enough for about 60,000 pipelines |
@@ -115,7 +116,7 @@ the size the window is told; the game renders at its profile's own (Series S 108
 
 2026-11-30, `victory.exe` of release v2026.11.30.4, warm shader cache, no Proton log, intro skipped
 (`VICTORY_SKIP_INTRO=1`). The profile picked by Auto: Medium quality, 1080p Series S, locked 30, no frame generation. Runs 11
-to 14 use the profiles of v2026.11.30.5, on the same `victory.exe`; releases v2026.11.30.5 to v2026.11.30.7 themselves have not been run here.
+to 14 use the profiles of v2026.11.30.5, on the same `victory.exe`; releases v2026.11.30.5 to v2026.11.30.7 themselves have not been run here. v2026.11.30.8 has, in [the comparison of upscalers](#the-picture-goes-black-for-moments-fsr-4).
 
 Frame rates count frames with at least 500 draws, which leaves menus and loading screens out. "Lit" is the share of the middle
 of the window that is not black, every 20 s in the world.
@@ -170,7 +171,7 @@ world, over 80 s:
 
 With only the 32-bit graphics heap in place (second line: 1 region, 185 MB) the world is black; with everything but that heap
 in place it is not. So it is that heap, and the launcher keeps it out of place. Why the card does not read it
-right through vkd3d-proton and RADV is not known. FSR 3 and FSR 4 make no difference.
+right through vkd3d-proton and RADV is not known. FSR 3 and FSR 4 make no difference to this one.
 
 ### Random crashes (freezes)
 
@@ -198,6 +199,33 @@ thread held the lock was not seen: that last step is from the code.
 `VICTORY_GUARD_ASK=1` makes the runtime ask every time. What that costs in frame rate has not been measured. A fix in the
 runtime would be to ask `is_view` when the first block is only absent.
 
+### The picture goes black for moments (FSR 4)
+
+**Use FSR 3 on RX 6000.** With FSR 4 the 3D picture goes black for one frame of the game, and then for seconds; the HUD and the
+F3 overlay stay. The middle of the window was measured five times a second, same house, one session each, all with
+`PORT_ALL=0`:
+
+| Release | Upscaler and extra switches | Pictures seen | Black |
+|---|---|---|---|
+| v2026.11.30.4 | FSR 4 | 228 | 7 |
+| v2026.11.30.4 | FSR 4, `VKD3D_CONFIG=single_queue` | 283 | 2 (and one as the game closed) |
+| v2026.11.30.4 | FSR 4, `single_queue`, `RADV_DEBUG=nodcc,nohiz,zerovram`, `DISABLE_LSFGVK=1` | 311 | 5 |
+| v2026.11.30.4 | FSR 4, all of the above and `RADV_DEBUG=syncshaders` | 207 | 0 (a) |
+| v2026.11.30.4 | **FSR 3** | 292 | **0** |
+| v2026.11.30.4 | **Off** | 193 | **0** |
+| v2026.11.30.8 | FSR 4 | 123 | 10 stretches, 6.7 s of 31 s |
+| v2026.11.30.8 | **FSR 3** | 148 | **0** |
+| v2026.11.30.8 | **FSR 3**, three sessions, out of the house too (b) | 788 | **0** |
+
+(a) It ended before the part of the route where most of the black frames of the two lines above came, so it says nothing about `syncshaders`.
+(b) Two of them with `VICTORY_AMBIENT_REFLECT=0` and `VICTORY_AMBIENT=0`: see [below](#textures-and-lights).
+
+With FSR 4 there were 24 black frames or stretches in 1152 pictures; with FSR 3 or Off, none in 1421. The sessions were short (31 to
+132 s in the world). A black frame has as many draws as its neighbors. `single_queue` costs three quarters of the frame rate (2.3 fps). The FSR DLLs of
+v2026.11.30.4 and v2026.11.30.8 are the same byte for byte. Whether the DLL, vkd3d-proton or RADV is at fault is not known.
+Reports from Windows with FSR 4.1.2 on an RX 6800 XT (#50, #72) do not mention it, which points to the Linux side; that is not a
+measurement. RX 7000 and 9000 were not tested, so Auto is as on Windows on those.
+
 ### Textures and lights
 
 Seen by the player: with `PORT_ALL=1`, faces of which only the eyes and the mouth are drawn. In run 15 (`PORT_ALL=0`) the faces
@@ -219,13 +247,17 @@ In run 15, video memory was full for most of the time (10.7 to 10.9 of 11.5 GB).
 one was not ready (`VICTORY_KEEP_SHOWN=2`) grew from about 60,000 every two minutes (minutes 14 to 22) to about 140,000 (minutes 36 to 44).
 
 In a video of 18 seconds of run 17 the scene is black for 4.6 s, in 14 stretches of up to 1.1 s, often right beside bursts of white, and a
-light turns red and blue from one frame of the game to the next. Single red or blue frames are in a video of run 16 too. Tried against
-it, one run each, and **none is a cure**:
+light turns red and blue from one frame of the game to the next. Single red or blue frames are in a video of run 16 too. The black is
+[FSR 4's](#the-picture-goes-black-for-moments-fsr-4). The red and blue come from glass and shiny surfaces, by the player, and are there with FSR 3 and Off
+too: their cause is not known. Tried against all of it, one run each, with FSR 4, and **none is a cure**:
 
 - `VICTORY_KEEP_SHOWN=0` (run 16): textures pop in at each turn of the camera, more than before.
 - `VICTORY_PORT_DESCRIPTORS=0` (run 17). With `1`, 168 to 260 descriptor records a frame are missed and found later, if their page
   is among the 16 of about 280 looked at. A real fault, and not this one.
 - `VICTORY_RELAY=0` (run 18), which makes the runtime wait for the card at every step: no difference seen, at half the frame rate.
+- `VICTORY_AMBIENT_REFLECT=0` and `VICTORY_AMBIENT=0` (v2026.11.30.8, FSR 3): the red and blue frames were too few to tell the sessions apart (4, 1 and 0 red and 2, 4 and 3 blue, the first being without the change). With `VICTORY_AMBIENT=0` a room turned almost all white.
+
+The pop-in of those three sessions is not memory refused to textures: none was. What sets its pace is not known.
 
 ### Others
 

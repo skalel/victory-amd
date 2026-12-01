@@ -111,6 +111,7 @@ A caixa **Advanced switches** do launcher recebe pares `CHAVE=valor` separados p
 - **Engasgos em áreas novas:** rode **Warm Shaders** de novo. Se a imagem quebrou depois de uma atualização, use **Fix Shaders** e depois **Warm Shaders**.
 - **Falta de memória / o jogo fecha:** use o perfil Series S e Quality Low, e confira se o arquivo de paginação está em SSD e gerenciado pelo sistema.
 - **Texturas demoram ou aparecem erradas:** baixe Quality um nível; feche outros programas que usam a GPU.
+- **Linux, a imagem fica preta por instantes numa RX 6000:** ponha **Upscaler** em FSR 3 (no Linux, o Auto já faz isso).
 - **Linux, faltam rostos ou outras texturas:** acrescente `VICTORY_PORT_ALL=0` em **Advanced switches**. Este e os outros problemas conhecidos estão em [LINUX_GUIDE.pt-BR.md](LINUX_GUIDE.pt-BR.md#problemas-conhecidos).
 - **Controle de PlayStation não responde:** só controles do tipo Xbox (XInput) são lidos. Use o DS4Windows com emulação de controle de Xbox.
 - **Para relatar um erro:** anexe o `run-*.log` e o `settings-*.txt` da mesma execução (botão Logs).

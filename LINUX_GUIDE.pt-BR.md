@@ -81,13 +81,14 @@ fps não foi medido. O `fps` precisa deles ligados.
 
 ## O que muda em relação ao Windows
 
-Os perfis são os do `VIctory.ps1` (v2026.11.30.7). O `release/tests` executa o `Get-Tier` original no PowerShell e compara os
+Os perfis são os do `VIctory.ps1` (v2026.11.30.8). O `release/tests` executa o `Get-Tier` original no PowerShell e compara os
 dois. Sobre eles, no Linux:
 
 | Configuração | Por quê |
 |---|---|
 | `VICTORY_PORT_CONSTANTS=0` | Com o heap gráfico de 32 bits do jogo usado no lugar, o mundo 3D fica [preto](#tela-preta) no PC de teste. O resto da memória dele continua no lugar (`VICTORY_PORT_ALL=1`) |
 | `VICTORY_GUARD_ASK=1` | Sem isso o jogo [trava ao acaso](#quedas-aleatórias-travamentos): o runtime torna somente leitura a memória do próprio processo |
+| `Upscaler`: Auto é FSR 3 nas RX 6000 | O FSR 4 deixa a [imagem preta](#a-imagem-fica-preta-por-instantes-fsr-4) nelas. Escolhido à mão, ele é mantido |
 | `VICTORY_FILE_PHYSICAL=0` | No Wine, uma seção reservada já é um arquivo esparso; um segundo arquivo no disco só acrescenta gravações |
 | `d3dcompiler_47=n`, `d3d12,d3d12core=n` | O compilador da Microsoft e o vkd3d-proton, e não os do Wine |
 | `MESA_SHADER_CACHE_MAX_SIZE=10G` | A Mesa guarda 1 GB por padrão e descarta o resto: pouco para cerca de 60 mil pipelines |
@@ -117,7 +118,7 @@ informado à janela; o jogo renderiza no tamanho do próprio perfil (Series S 10
 
 2026-11-30, `victory.exe` da release v2026.11.30.4, cache de shaders pronto, sem log do Proton, abertura pulada
 (`VICTORY_SKIP_INTRO=1`). O perfil escolhido pelo Auto: qualidade Medium, 1080p Series S, travado em 30, sem geração de quadros.
-As execuções 11 a 14 usam os perfis da v2026.11.30.5 no mesmo `victory.exe`; as releases v2026.11.30.5 a v2026.11.30.7 em si não foram executadas aqui.
+As execuções 11 a 14 usam os perfis da v2026.11.30.5 no mesmo `victory.exe`; as releases v2026.11.30.5 a v2026.11.30.7 em si não foram executadas aqui. A v2026.11.30.8 foi, na [comparação de upscalers](#a-imagem-fica-preta-por-instantes-fsr-4).
 
 A taxa de quadros conta os quadros com pelo menos 500 draws, o que exclui menus e carregamento. "Aceso" é a parte do meio da
 janela que não está preta, medida a cada 20 s no mundo.
@@ -200,6 +201,32 @@ justamente ali; o Windows os põe em outro lugar. Uma alocação feita com o `GU
 `VICTORY_GUARD_ASK=1` faz o runtime perguntar sempre. Quanto isso custa em quadros não foi medido. A correção no runtime seria
 consultar o `is_view` quando o primeiro bloco está apenas ausente.
 
+### A imagem fica preta por instantes (FSR 4)
+
+**Use FSR 3 nas RX 6000.** Com FSR 4, a imagem 3D fica preta por um quadro do jogo, e depois por segundos; o HUD e o overlay do F3
+continuam. O meio da janela foi medido cinco vezes por segundo, na mesma casa, uma sessão de cada, todas com `PORT_ALL=0`:
+
+| Release | Upscaler e opções extras | Imagens vistas | Pretas |
+|---|---|---|---|
+| v2026.11.30.4 | FSR 4 | 228 | 7 |
+| v2026.11.30.4 | FSR 4, `VKD3D_CONFIG=single_queue` | 283 | 2 (e uma com o jogo fechando) |
+| v2026.11.30.4 | FSR 4, `single_queue`, `RADV_DEBUG=nodcc,nohiz,zerovram`, `DISABLE_LSFGVK=1` | 311 | 5 |
+| v2026.11.30.4 | FSR 4, tudo o que está acima e `RADV_DEBUG=syncshaders` | 207 | 0 (a) |
+| v2026.11.30.4 | **FSR 3** | 292 | **0** |
+| v2026.11.30.4 | **Off** | 193 | **0** |
+| v2026.11.30.8 | FSR 4 | 123 | 10 trechos, 6,7 s de 31 s |
+| v2026.11.30.8 | **FSR 3** | 148 | **0** |
+| v2026.11.30.8 | **FSR 3**, três sessões, também fora da casa (b) | 788 | **0** |
+
+(a) Terminou antes da parte do percurso de onde vem a maioria dos quadros pretos das duas linhas acima, então não diz nada sobre o `syncshaders`.
+(b) Duas delas com `VICTORY_AMBIENT_REFLECT=0` e `VICTORY_AMBIENT=0`: veja [abaixo](#texturas-e-luzes).
+
+Com FSR 4 houve 24 quadros ou trechos pretos em 1152 imagens; com FSR 3 ou Off, nenhum em 1421. As sessões foram curtas (31 a 132 s no
+mundo). Um quadro preto tem tantos draws quanto os vizinhos. O `single_queue` custa três quartos dos fps (2,3 fps). As DLLs do FSR da v2026.11.30.4
+e da v2026.11.30.8 são iguais byte a byte. Não se sabe se a falha é da DLL, do vkd3d-proton ou do RADV.
+Relatos do Windows com FSR 4.1.2 numa RX 6800 XT (#50, #72) não falam disso, o que aponta para o lado do Linux; não é uma
+medição. As RX 7000 e 9000 não foram testadas; por isso, nelas o Auto é como no Windows.
+
 ### Texturas e luzes
 
 Visto pelo jogador: com `PORT_ALL=1`, rostos dos quais só aparecem os olhos e a boca. Na execução 15 (`PORT_ALL=0`) os rostos
@@ -223,12 +250,16 @@ a 22) para cerca de 140.000 (minutos 36 a 44).
 
 Num vídeo de 18 segundos da execução 17, a cena fica preta por 4,6 s, em 14 trechos de até 1,1 s, muitas vezes ao lado de estouros de
 branco, e uma luz vira vermelha e azul de um quadro do jogo para o outro. Quadros isolados em vermelho ou azul também estão num vídeo da
-execução 16. Foi tentado contra isso, uma execução de cada, e **nada cura**:
+execução 16. O preto é [do FSR 4](#a-imagem-fica-preta-por-instantes-fsr-4). O vermelho e o azul vêm de vidros e superfícies que reluzem, segundo o
+jogador, e também estão lá com FSR 3 e Off: a causa não é conhecida. Foi tentado contra tudo isso, uma execução de cada, com FSR 4, e **nada cura**:
 
 - `VICTORY_KEEP_SHOWN=0` (execução 16): as texturas aparecem tarde a cada giro da câmera, mais que antes.
 - `VICTORY_PORT_DESCRIPTORS=0` (execução 17). Com `1`, de 168 a 260 registros de descritores por quadro passam despercebidos e são
   achados depois, se a página deles estiver entre as 16 conferidas de cerca de 280. É uma falha real, e não é esta.
 - `VICTORY_RELAY=0` (execução 18), que faz o runtime esperar a placa a cada passo: nenhuma diferença vista, com metade dos fps.
+- `VICTORY_AMBIENT_REFLECT=0` e `VICTORY_AMBIENT=0` (v2026.11.30.8, FSR 3): os quadros vermelhos e azuis foram poucos demais para separar as sessões (4, 1 e 0 vermelhos e 2, 4 e 3 azuis, a primeira sem a mudança). Com `VICTORY_AMBIENT=0`, um cômodo ficou quase todo branco.
+
+O pop-in dessas três sessões não é memória recusada às texturas: nenhuma foi. O que dita o ritmo dele não é conhecido.
 
 ### Outros
 
